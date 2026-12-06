@@ -23,6 +23,7 @@ local VDP = require(Core:WaitForChild("VDP"))
 local PSG = require(Core:WaitForChild("PSG"))
 local ControllerPorts = require(Core:WaitForChild("ControllerPorts"))
 local Z80CPU = require(Core:WaitForChild("Z80CPU"))
+local CartridgeHeader = require(Core:WaitForChild("CartridgeHeader"))
 
 local function copyState(state)
     if state == nil then
@@ -46,6 +47,7 @@ function Machine.new(romBytes, options)
     assert(type(options) == "table", "Machine options must be a table")
 
     local self = setmetatable({}, Machine)
+    self.cartridge = CartridgeHeader.inspect(romBytes)
     self.ramFillValue = options.ramFillValue or 0
     self.memory = Memory.new(self.ramFillValue)
     self.mapper = SegaMapper.new(romBytes, {
@@ -139,6 +141,7 @@ function Machine:getSnapshot()
         cpuTotalTStates = self.cpu:getTotalTStates(),
         halted = self.cpu:isHalted(),
         q = self.cpu:getQ(),
+        cartridge = self.cartridge,
         registers = self.cpu:getRegisters():snapshot(),
         mapper = self.mapper:getSnapshot(),
         frameCount = self.vdp.frameCount,
