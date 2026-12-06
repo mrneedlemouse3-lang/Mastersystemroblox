@@ -1316,7 +1316,8 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         return 4
     elseif opcode == 0x37 then
         local value = registers:get8("A")
-        local flags = bit32.band(registers:get8("F"), bit32.bor(FLAG.S, FLAG.Z, FLAG.PV))
+        local oldFlags = registers:get8("F")
+        local flags = bit32.band(oldFlags, bit32.bor(FLAG.S, FLAG.Z, FLAG.PV))
         flags = bit32.bor(flags, FLAG.C)
         flags = bit32.bor(flags,
             qDerivedUndocumentedFlags(self.qForCurrentInstruction, oldFlags, value))
