@@ -550,6 +550,46 @@ local function run()
         expectEqual(cpu:getRegisters():get16("PC"), 3, "runFor PC")
     end
 
+    -- Smoke-sweep every primary opcode byte with valid memory/I/O buses.
+    -- Prefix bytes receive a harmless secondary opcode and are covered more
+    -- deeply by the CB/ED/DD/FD-specific suites below.
+    do
+        local ioBus = {}
+        function ioBus:read(_)
+            return 0x5A
+        end
+        function ioBus:write(_, _)
+            return true
+        end
+
+        for opcode = 0, 0xFF do
+            local cpu = createMachine({
+                [0] = opcode,
+                [1] = 0x00,
+                [2] = 0x80,
+                [0x8000] = 0x34,
+                [0x8001] = 0x12,
+                [0xD000] = 0x78,
+                [0xD001] = 0x56,
+            }, {
+                AF = 0x55AA,
+                BC = 0x0210,
+                DE = 0xC200,
+                HL = 0xC100,
+                IX = 0x8000,
+                IY = 0x8000,
+                SP = 0xD000,
+            }, ioBus)
+            local ok, cycles = pcall(function()
+                return cpu:step()
+            end)
+            expectEqual(ok, true,
+                string.format("primary opcode %02X must decode", opcode))
+            assert(type(cycles) == "number" and cycles > 0,
+                string.format("primary opcode %02X must return positive T-states", opcode))
+        end
+    end
+
     -- Smoke-sweep the complete ED secondary-opcode byte. Documented
     -- instructions, duplicate aliases, block operations and reserved NOP
     -- encodings must all decode without falling into an unsupported path.
