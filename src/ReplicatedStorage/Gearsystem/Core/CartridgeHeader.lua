@@ -127,11 +127,6 @@ function CartridgeHeader.inspect(romBytes)
         table.insert(warnings, string.format(
             "Unknown TMR SEGA ROM size code 0x%X", romSizeCode
         ))
-    elseif romSizeCode == 0x0D or romSizeCode == 0x02 then
-        table.insert(warnings, string.format(
-            "ROM size code 0x%X is known to cause checksum issues in some BIOS versions",
-            romSizeCode
-        ))
     elseif declaredSize ~= actualSize then
         -- Real ROM headers may deliberately declare a smaller checksum
         -- window than the complete dump. This is diagnostic, not fatal.
@@ -139,6 +134,13 @@ function CartridgeHeader.inspect(romBytes)
             "Declared ROM size (%d bytes) differs from dump size (%d bytes)",
             declaredSize,
             actualSize
+        ))
+    end
+
+    if romSizeCode == 0x0D or romSizeCode == 0x02 then
+        table.insert(warnings, string.format(
+            "ROM size code 0x%X is known to cause checksum issues in some BIOS versions",
+            romSizeCode
         ))
     end
 
