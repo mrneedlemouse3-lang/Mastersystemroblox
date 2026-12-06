@@ -309,7 +309,13 @@ function VDP:_completeScanline()
     local completedScanline = self.scanline
     if completedScanline <= SCREEN_HEIGHT then
         if self.lineCounter == 0 then
-            self.lineInterruptPending = true
+            -- R10 underflow on the last active line can signal HINT. The
+            -- following line (scanline 192) is also counted, but underflow
+            -- there is suppressed; this is why R10 values $C0-$FF disable
+            -- raster IRQs on the standard 192-line display.
+            if completedScanline < SCREEN_HEIGHT then
+                self.lineInterruptPending = true
+            end
             self.lineCounter = self.registers[11]
         else
             self.lineCounter = self.lineCounter - 1
