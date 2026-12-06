@@ -48,8 +48,8 @@ A implementação CPU-facing do VDP mantém VRAM de 16 KiB, CRAM de 32 bytes, re
 
 - Porta $BE: leitura usa read-ahead buffer; escrita grava VRAM nos modos que não sejam CRAM e atualiza o buffer; em modo CRAM grava seis bits por entrada nos 32 bytes.
 - Porta $BF: duas escritas formam comandos de endereço/operação ou escrita em R0-R10. Leitura do status e acesso à porta de dados cancelam uma sequência incompleta.
-- Status: bit 7 frame/VBlank pending, bit 6 sprite overflow e bit 5 sprite collision. A leitura limpa esses flags e a latch de controle.
-- A linha INT depende de frame pending e de R1.IE0. `syncCPUInterrupt(cpu)` sincroniza esse nível com a entrada INT da CPU, usando $FF/RST $38 como byte padrão de IM 0. O futuro scheduler deve sincronizar a linha após alterações no VDP.
+- Status: bit 7 identifica VBlank pending (0 identifica H-Line pending); bit 6 é sprite overflow e bit 5 sprite collision. A leitura limpa VBlank/H-Line e os flags de sprite, além da latch de controle.
+- A linha INT combina VINT pending + R1.IE0 e HINT pending + R0.IE1. `syncCPUInterrupt(cpu)` sincroniza esse nível com a entrada INT da CPU, usando $FF/RST $38 como byte padrão de IM 0. O scheduler deve sincronizar a linha após mudanças do VDP.
 
 ### Fundo Mode 4
 
@@ -58,7 +58,7 @@ O renderizador cobre a resolução padrão de 256×192:
 - `renderBackgroundFrame()` retorna 192 linhas de pixels e de prioridade.
 - Tiles 8×8 são decodificados em 4 bpp a partir de quatro planos de bits; atributos little-endian da name table contêm índice do tile, flip horizontal/vertical, seleção de paleta e prioridade.
 - R2 seleciona a base da name table; R8 controla scroll horizontal; R9 controla scroll vertical.
-- R0 implementa blank da coluna esquerda, trava de H-scroll nas 16 primeiras linhas e trava de V-scroll nas oito colunas finais.
+- R0 implementa blank da coluna esquerda, habilitação de HINT, trava de H-scroll nas 16 primeiras linhas e trava de V-scroll nas oito colunas finais. R1 bit5 habilita VINT.
 - `beginFrame()` captura R9 uma vez por quadro; a renderização de frame completa chama esse método automaticamente.
 - `getPaletteRGB(index)` expande cada canal de CRAM de dois para oito bits.
 
@@ -73,9 +73,19 @@ O renderizador cobre a resolução padrão de 256×192:
 
 Renderização e avaliação de sprite são determinísticas e independentes de Roblox, mas ainda não reproduzem o tempo de barramento por ciclo.
 
-### Limitações do VDP
+### Temporização do VDP e interrupções
 
-Ainda faltam modos de 224/240 linhas, interrupção horizontal, geração automática de VBlank/scanlines, contador de linha, sprites e fundo com timing de hardware, wait states durante display ativo e integração com EditableImage/Color3. O método atual fornece a imagem como índices de paleta, não como objeto gráfico Roblox.
+`advanceTStates(tStateCount, cpu?)` avança o relógio do VDP em T-states agregados da Z80:
+- NTSC: 228 T-states por scanline e 262 scanlines por frame; PAL: 230 T-states e 313 scanlines.
+- A leitura do V-counter pela porta $7E usa os intervalos SMS padrão: NTSC 192-line $00–$DA/$D5–$FF e PAL $00–$F2/$BA–$FF.
+- R10 é contado no HBlank modelado (203 T-states após o início da linha). O contador diminui nas scanlines 0–192; sob underflow nas linhas ativas, HINT fica pendente; underflow na linha 192 é suprimido. R10 $C0–$FF não gera HINT no modo padrão de 192 linhas.
+- VINT fica pendente aproximadamente 202 T-states após o início da scanline 192. HINT usa aproximadamente 203 T-states. Esses offsets foram arredondados de medidas de master clock; não reproduzem frações de T-state nem HCounter completo.
+- HINT habilitado por R0.IE1 (bit 4); VINT habilitado por R1.IE0 (bit 5). Ler o status $BF limpa as duas fontes pendentes; bit 7 distingue VINT (1) de HINT (0).
+- O port $7E devolve o V-counter atual. Captura de light gun/TH e o H-counter via $7F ainda não estão implementados.
+
+Quando `cpu` é passado, a linha INT é sincronizada no final de cada chamada de `advanceTStates`; a CPU ainda aceita interrupções entre instruções completas, não no meio de M-cycles. Para reduzir o erro, o scheduler deve avançar o VDP após cada instrução executada, usando o T-state retornado por `Z80CPU:step()`.
+
+Ainda faltam modos de 224/240 linhas, timing HCounter/ciclo-a-ciclo, wait states reais durante display ativo, atualização de imagem via EditableImage e integração com Color3. A imagem é fornecida como índices de paleta, não como objeto gráfico Roblox.
 
 ## Testes
 
