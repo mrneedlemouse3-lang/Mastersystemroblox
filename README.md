@@ -13,11 +13,11 @@ Projeto de emulador Sega Master System em Luau para Roblox, com uma experiência
 
 ## Estado atual
 
-A base contém RAM do sistema, barramentos separados de memória e I/O, paginação ROM pelo mapper Sega padrão, banco de registradores, ULA de 8 bits, executor Z80 parcial com entrada INT de nível e um VDP inicial com VRAM/CRAM, registradores, portas $BE/$BF, sincronização de IRQ de frame/raster, relógio NTSC/PAL, renderização/composição de fundo e sprites Mode 4 em 256×192 e uma classe Machine que liga CPU, RAM, mapper, barramentos e VDP. Existem testes para RAM, mapper, barramentos, VDP, ULA, registradores e execução de instruções; ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há CPU Z80 completa, timing VDP/HCounter ciclo-a-ciclo, PSG/FM, controles, saída gráfica Roblox ou experiência jogável, e a base ainda não é um emulador de jogos pronto.
+A base contém RAM, barramentos de memória e I/O, mapper Sega, register file e executor Z80 parcial, VDP com renderização/composição Mode 4, clock NTSC/PAL e IRQs aproximadas, PSG SN76489 com quatro canais e captura PCM mono opcional, além de portas digitais de controles P1/P2. A classe Machine conecta CPU, RAM, mapper, VDP, PSG e controles; os testes cobrem também integração Z80→PSG e leitura dos joypads. Os testes foram escritos e revisados, mas ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há CPU Z80 completa, timing VDP/HCounter ciclo-a-ciclo, FM/YM2413, saída gráfica/áudio Roblox ou experiência jogável. O projeto ainda não é um emulador pronto para executar jogos comerciais.
 
 ## Desenvolvimento
 
-O projeto usa um mapeamento inicial para Rojo em default.project.json. Os scripts Luau e testes são adicionados incrementalmente na branch de desenvolvimento, com commits pequenos e verificáveis.
+O projeto usa um mapeamento inicial para Rojo em default.project.json. Os scripts Luau e testes são adicionados incrementalmente na branch `bootstrap/gearssystem-foundation`, com commits pequenos e verificáveis. O núcleo não carrega ROMs de arquivos nem reproduz áudio/vídeo por APIs Roblox nesta etapa; as saídas atuais são estruturas de frame e amostras PCM para integração posterior.
 
 ## ROMs e licenciamento
 
