@@ -117,6 +117,22 @@ local function run()
             "mapper reset preserves cartridge SRAM contents")
     end
 
+    -- An 8 KiB cartridge SRAM device repeats to fill a 16 KiB mapper slot.
+    do
+        local smallSRAMMapper = SegaMapper.new(makeBankTaggedROM(2), {
+            cartridgeRAMSize = 0x2000,
+            cartridgeRAMFillValue = 0xE7,
+        })
+        smallSRAMMapper:write(0xFFFC, 0x08)
+        expectEqual(smallSRAMMapper:write(0x8000, 0x42), true,
+            "write first half of mirrored 8 KiB SRAM")
+        expectEqual(smallSRAMMapper:read(0xA000), 0x42,
+            "8 KiB SRAM repeats in second half of slot 2")
+        smallSRAMMapper:write(0xFFFC, 0x0C)
+        expectEqual(smallSRAMMapper:read(0x8000), 0x42,
+            "bit 2 has no effect when SRAM is smaller than 16 KiB")
+    end
+
     assert(not pcall(function()
         SegaMapper.new(makeBankTaggedROM(1), { cartridgeRAMSize = 0x1000 })
     end), "unsupported cartridge SRAM capacity must fail")
