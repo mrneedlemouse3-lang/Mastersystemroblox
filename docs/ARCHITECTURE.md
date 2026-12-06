@@ -11,7 +11,7 @@ Construir uma implementação Luau de um emulador Sega Master System para Roblox
 
 ## Orquestração da máquina emulation
 
-`Machine.lua` é o ponto de composição de uma instância de console: constrói RAM, SegaMapper, memory bus, I/O port bus, VDP, PSG SN76489, portas dos controles e Z80CPU. O método `step()` executa uma instrução/acknowledge inteiro e avança VDP e PSG pelo mesmo T-state total; `runFor()` repete esse ciclo. As portas $BE/$BF/$7E, $7F, $3F e os espelhos $DC/$DD são conectados durante a construção. A linha INT é sincronizada ao final do avanço VDP, para que o CPU a amostre na próxima fronteira de instrução.
+`Machine.lua` é o ponto de composição de uma instância de console: constrói RAM, SegaMapper, MemoryControl ($3E), memory bus, I/O port bus, VDP, PSG SN76489, portas dos controles e Z80CPU. O método `step()` executa uma instrução/acknowledge inteiro e avança VDP e PSG pelo mesmo T-state total; `runFor()` repete esse ciclo. As portas $3E (e espelhos), $BE/$BF/$7E, $7F, $3F e os espelhos $DC/$DD são conectados durante a construção. A linha INT é sincronizada ao final do avanço VDP, para que o CPU a amostre na próxima fronteira de instrução.
 
 A máquina recebe ROM como vetor de bytes e aceita perfil de região (NTSC/PAL) e revisão VDP (SMS1/SMS2). A saída `getVideoFrame()` é uma matriz de índices de paleta; a camada Roblox ainda deverá converter essa matriz para uma superfície visual. O PSG oferece `getMonoSample()` e, com `sampleRate` opcional, um buffer PCM mono retirado por `drainAudioSamples()`. Os controles são alimentados por `setControllerButton(player, button, pressed)` e lidos pela CPU em $DC/$DD. Este coordenador não faz I/O de arquivos, carregamento de assets nem transmissão de frames por rede.
 
@@ -36,12 +36,21 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 
 - Memory.lua implementa a RAM de trabalho e seu espelhamento.
 - SegaMapper.lua implementa seleção de bancos ROM de 16 KiB.
-- Bus.lua encaminha leituras para cartucho ou RAM e encaminha escritas do cartucho; na faixa de RAM, também grava no espelho de memória.
+- Bus.lua encaminha leituras para cartucho ou RAM e encaminha escritas do cartucho; na faixa de RAM, também grava no espelho de memória. Consulta MemoryControl para aplicar o gating de cartucho (bit 6) e RAM interna (bit 4).
+- MemoryControl.lua implementa os enables ativos-baixos de $3E, espelhados nas portas pares $00-$3E; o bit 2 controla o acesso ao chip de controles.
 - IOPortBus.lua implementa o espaço independente de I/O Z80 de 16 bits, com dispatch pelos oito bits inferiores, handlers de dispositivos e valor open-bus configurável.
 - Z80Registers.lua mantém os pares primários e alternativos, indexadores, contador R e flip-flops/modo de interrupção.
 - Z80ALU.lua implementa operações aritméticas e lógicas puras de 8 bits e devolve as flags ao processador.
 - Z80CPU.lua conecta os módulos anteriores em um executor incremental; aceita um I/O bus opcional para instruções de entrada/saída.
 
+
+## Registrador Memory Enables ($3E)
+
+`MemoryControl.lua` modela os bits ativos-baixos do registrador de habilitação da placa. O perfil padrão da máquina é `$AB`: bit 6 baixo mantém o cartucho ativo; bit 4 baixo mantém a RAM interna ativa; bit 2 baixo mantém a interface de controles ativa; bits 3, 5 e 7 altos deixam BIOS, card e expansão desabilitados. Esse perfil é intencional porque a máquina recebe uma ROM de cartucho diretamente e não executa BIOS; equivale ao estado comum depois que o BIOS seleciona o cartucho, não ao power-on real.
+
+Os writes do registrador são decodificados nos endereços pares de I/O `$00-$3E`, com `$3E` como endereço convencional. O bit 6 bloqueia leituras/escritas no mapper/cartucho; o bit 4 bloqueia acesso à RAM de sistema em `$C000-$FFFF`; o bit 2 faz as portas de controle `$DC/$DD` retornarem linhas inativas e ignora os writes em `$3F`. VDP e PSG continuam disponíveis em seus endereços próprios, pois são dispositivos independentes. Writes em `$FFFC-$FFFF` ainda chegam ao espelho de RAM quando a RAM está habilitada; com o cartucho desabilitado, não chegam aos registradores do mapper.
+
+BIOS, card slot e expansão não possuem dispositivos montados nesta versão. A RAM de cartucho/overlays definidos por `$FFFC` também segue pendente; portanto, habilitar bits de slots sem dispositivo ainda produz open-bus. O valor `$AB` pode ser substituído por `Machine.new(romBytes, {memoryControlValue = ...})` e `reset()` restaura o perfil selecionado.
 ## VDP: interface CPU, renderização e sprites Mode 4
 
 `VDP.lua` fornece a interface CPU/VDP pelas portas $BE (dados) e $BF (controle/status), com 16 KiB VRAM, 32 bytes CRAM e registradores R0-R10. A escrita de controle em dois bytes seleciona leitura/escrita de VRAM, escrita de registrador ou escrita de CRAM. O caminho de dados implementa prefetch/read-ahead, incremento de endereço e escrita de VRAM/CRAM.
@@ -118,7 +127,7 @@ A estrutura do estado do processador, as máscaras de flags e as tabelas de cicl
 
 ## Limitações explícitas
 
-Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, BIOS, memory control port $3E, renderizador Roblox, FM/YM2413 e regras específicas de placas ainda não estão implementados. O VDP tem memória, registradores, renderização Mode 4 e temporização NTSC/PAL agregada com VINT/HINT aproximados; ainda não há HCounter, wait states nem callbacks por M-cycle. O PSG digital SN76489 e os joypads comuns estão conectados, mas a saída PCM ainda não foi ligada a um dispositivo de áudio Roblox e a fidelidade analógica não foi validada. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
+Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, BIOS real, slots card/expansão, renderizador Roblox, FM/YM2413 e regras específicas de placas ainda não estão implementados. O VDP tem memória, registradores, renderização Mode 4 e temporização NTSC/PAL agregada com VINT/HINT aproximados; ainda não há HCounter, wait states nem callbacks por M-cycle. O PSG digital SN76489 e os joypads comuns estão conectados, mas a saída PCM ainda não foi ligada a um dispositivo de áudio Roblox e a fidelidade analógica não foi validada. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
 
 ## Regras de engenharia
 
