@@ -22,6 +22,7 @@ local testModules = {
     "SessionInputSenderTests",
     "SessionInputBindingsTests",
     "SessionInputClientBridgeTests",
+    "SessionInputTimelineReplayerTests",
     "StudioAudioStreamWriterAdapterTests",
     "Z80CPUTests",
 }

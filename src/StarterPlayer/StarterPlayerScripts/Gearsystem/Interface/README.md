@@ -141,6 +141,24 @@ leave() envia LeaveSession para a casa configurada. A camada chamadora coordena 
 
 Esse bridge não cria Machine, não carrega ROM, não cria TVs/telões e não inicia a emulação. Também não sincroniza clock ou estado CPU/VDP/PSG para espectadores tardios; histórico de controles por timestamp é uma timeline de entradas, não um savestate. O teste usa sinais simulados e verifica a ordem/lifecycle, não RemoteEvents reais no Roblox Studio.
 
+## SessionInputTimelineReplayer.lua
+
+SessionInputTimelineReplayer reconstrói uma Machine local nova usando checkpoints completos de entrada P1/P2 recebidos por GetReplaySnapshot:
+
+    local replayer = SessionInputTimelineReplayer.new({
+        machine = machine,
+        region = machine.vdp.region,
+    })
+    assert(replayer:load(replaySnapshot))
+
+A timeline precisa começar em sequence 0 exatamente em startedAt, ser contígua, ter timestamps e revisões não regressivos, e terminar em um estado que corresponda ao snapshot autoritativo. historyComplete deve ser true; quando o buffer circular já descartou o início da sessão, load() retorna history_incomplete sem resetar a Machine.
+
+Chame advance(maxInstructions) em lotes limitados (por exemplo, 1.000–2.000 instruções por frame) até retornar done = true. O módulo usa Machine:step(), preserva os ciclos inteiros consumidos e aplica cada checkpoint na primeira fronteira de instrução em ou após seu timestamp. getSnapshot() informa totalTStates, targetTStates, instruções executadas, eventos aplicados e estado final. O overshoot até a próxima instrução é real e visível; o executor Z80 ainda não é intercalado em M-cycles, portanto isso não é precisão de T-state.
+
+O replayer deve receber uma Machine recém-criada com a mesma ROM licenciada e as mesmas opções de mapper/região que a sessão usava. Não transmite ROM nem cria uma fonte de ROM. O replay drena/discarda PCM antigo para que o áudio do passado não seja reproduzido ao espectador; a saída visual só deve ser iniciada depois da conclusão do catch-up. O módulo não opera sobre sessões sem histórico completo e não deve ser usado como substituto de savestate para timeline truncada.
+
+A suíte usa uma Machine sintética com instruções de quatro T-states; valida checkpoints P1/P2, promoção, PAL/NTSC, lotes limitados, overshoot e rejeição de historyComplete=false. Não comprova sincronização com ROM real ou execução na Engine Roblox.
+
 ## StudioAudioStreamWriterAdapter.lua
 
 O adaptador implementa o contrato `writeMonoSamples(samples)` usado pelo EmulationRunner e converte cada amostra em Float32 num buffer Luau. Ele respeita `AudioStreamWriter:Space()`, envia somente a quantidade de frames disponível por `Write({buffer})` e mantém uma fila limitada quando há backpressure. Se a fila enche, descarta as amostras mais antigas para impedir latência crescente. `getSnapshot()` expõe contagens aceitas, escritas, descartadas e clipadas.

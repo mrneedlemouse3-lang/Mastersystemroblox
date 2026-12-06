@@ -27,10 +27,11 @@ Com o interpretador Luau construído a partir da mesma release fixada pela CI:
 
     python3 tests/run_luau_cli_tests.py .tools/luau-build/luau
 
-O script copia src/ e tests/ para uma pasta temporária, traduz somente as expressões de importação de ModuleScripts Roblox para caminhos relativos aceitos pelo Luau CLI e executa as mesmas funções run() das 22 suítes determinísticas. A árvore original do projeto não é modificada. O harness não simula serviços ou APIs da Engine Roblox; ele valida a lógica determinística do Core fora do Studio.
+O script copia src/ e tests/ para uma pasta temporária, traduz somente as expressões de importação de ModuleScripts Roblox para caminhos relativos aceitos pelo Luau CLI e executa as mesmas funções run() das 23 suítes determinísticas. A árvore original do projeto não é modificada. O harness não simula serviços ou APIs da Engine Roblox; ele valida a lógica determinística do Core fora do Studio.
 
 ## Cobertura atual
 
+- SessionInputTimelineReplayer: reconstrói uma Machine resetada a partir de histórico completo desde sequence zero, valida tempo/revisões/identidades/snapshot final, avança em lotes limitados de instruções inteiras, preserva eventos P1/P2 e promoção, rejeita histórico truncado ou inconsistente e expõe o overshoot real do clock. Usa Machine sintética e não prova compatibilidade com ROM real nem sincronização ciclo-a-ciclo.
 - SessionInputClientBridge: conecta SessionUpdate/RequestResult, pode requisitar GetReplaySnapshot por RemoteFunction, ignora outras casas, aplica snapshot ao router antes do sender, atualiza bindings apenas quando uma nova vaga/epoch ativa o jogador, encaminha resultados de input e outras operações, instala listeners antes das solicitações e limpa listeners em falhas/stop/destroy. Usa sinais simulados; não executa eventos reais da Engine.
 - Sessões World: exclusividade de uma única sessão ativa de jogador entre casas, remoção global de espectadores/participantes no evento de desconexão e checkpoints P1/P2 com relógio injetável, ordem cronológica, retenção circular limitada e sinalização quando o histórico inicial foi descartado.
 - FrameSurface: converte frames Mode 4 indexados em CRAM para buffer RGBA 256×192, compartilha uma EditableImage entre dois ImageLabels, reutiliza buffer, empacota RGBA em uma escrita u32 little-endian por pixel, valida dimensões/índices e restaura os conteúdos/libera a imagem. Os testes injetam API de buffer/AssetService e não executam EditableImage real.
