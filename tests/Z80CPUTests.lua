@@ -201,6 +201,25 @@ local function run()
     end
 
 
+    -- EX (SP),HL swaps low/high bytes through the stack without changing
+    -- SP or condition flags, and exposes the loaded pair through WZ/MEMPTR.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xE3, -- EX (SP),HL
+            [0xD000] = 0x11,
+            [0xD001] = 0x22,
+        }, { HL = 0x7012, SP = 0xD000, AF = 0x55C5 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 19, "EX (SP),HL T-states")
+        expectEqual(registers:get16("HL"), 0x2211, "EX (SP),HL loads stack word into HL")
+        expectEqual(memory[0xD000], 0x12, "EX (SP),HL writes low HL byte")
+        expectEqual(memory[0xD001], 0x70, "EX (SP),HL writes high HL byte")
+        expectEqual(registers:get16("SP"), 0xD000, "EX (SP),HL preserves SP")
+        expectEqual(registers:get8("F"), 0xC5, "EX (SP),HL preserves flags")
+        expectEqual(registers:get16("WZ"), 0x2211, "EX (SP),HL MEMPTR")
+        expectEqual(registers:get16("PC"), 1, "EX (SP),HL advances PC")
+    end
+
     -- PUSH/POP store low then high on the ascending stack addresses.
     do
         local cpu, memory = createMachine({
