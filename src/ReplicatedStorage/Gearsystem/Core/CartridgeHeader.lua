@@ -36,6 +36,35 @@ local ROM_SIZE_BYTES = {
     [0x02] = 1024 * 1024,
 }
 
+local function decodeProductCode(lowByte, highByte, extraNibble)
+    -- The two packed-BCD bytes are stored low byte first. The extra
+    -- hexadecimal digit occupies the high nibble of the version byte.
+    local packed = highByte * 0x100 + lowByte
+    local digits = {
+        math.floor(packed / 0x1000),
+        math.floor(packed / 0x0100) % 0x10,
+        math.floor(packed / 0x0010) % 0x10,
+        packed % 0x10,
+    }
+
+    for _, digit in ipairs(digits) do
+        if digit > 9 then
+            return nil, false
+        end
+    end
+
+    local bcd = string.char(
+        0x30 + digits[1],
+        0x30 + digits[2],
+        0x30 + digits[3],
+        0x30 + digits[4]
+    )
+    if extraNibble == 0 then
+        return bcd, true
+    end
+    return tostring(extraNibble) .. bcd, true
+end
+
 local function hasSignatureAt(romBytes, offset)
     if #romBytes < offset + HEADER_SIZE then
         return false
@@ -80,6 +109,8 @@ function CartridgeHeader.inspect(romBytes)
             checksumRangeCode = nil,
             checksumValidation = "not_checked",
             productCodeBytes = nil,
+            productCode = nil,
+            productCodeValid = false,
             productCodeExtraNibble = nil,
             version = nil,
             warnings = { "TMR SEGA header not found at $1FF0, $3FF0 or $7FF0" },
@@ -115,6 +146,10 @@ function CartridgeHeader.inspect(romBytes)
     local productByte1 = byteAt(12)
     local productByte2 = byteAt(13)
     local productByte3 = byteAt(14)
+    local productExtraNibble = math.floor(productByte3 / 0x10)
+    local productCode, productCodeValid = decodeProductCode(
+        productByte1, productByte2, productExtraNibble
+    )
     local warnings = {}
 
     if regionName == nil then
@@ -176,7 +211,9 @@ function CartridgeHeader.inspect(romBytes)
         checksumValidation = "not_checked",
         reservedBytes = { byteAt(8), byteAt(9) },
         productCodeBytes = { productByte1, productByte2, productByte3 },
-        productCodeExtraNibble = math.floor(productByte3 / 0x10),
+        productCode = productCode,
+        productCodeValid = productCodeValid,
+        productCodeExtraNibble = productExtraNibble,
         version = productByte3 % 0x10,
         warnings = warnings,
     }
