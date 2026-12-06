@@ -66,3 +66,27 @@ SessionInputRouter traduz o contrato de SessionService.SessionUpdate para chamad
 Inscreva o listener antes de solicitar WatchHouse/StartSession para não perder o primeiro snapshot. O adaptador verifica casa, sessão, slot, inputEpoch e sequência monotônica por jogador; uma promoção preserva a sequência associada à mesma geração de entrada, embora a porta física mude de P2 para P1. Eventos de sessão encerrada liberam todos os botões. A chamada SubmitInput continua sendo responsabilidade do controlador de UI/input local; o router só consome a retransmissão validada pelo servidor.
 
 O módulo não carrega ROMs, não cria uma Machine e não sincroniza o instante de início, o ciclo de CPU ou o estado interno do console entre espectadores tardios. Para multiplayer determinístico completo ainda são necessários um bootstrap client/server, início de emulação coordenado, distribuição licenciada da ROM e um protocolo de sincronização/replay ou savestate. A suíte usa uma Machine simulada, não RemoteEvents reais.
+
+## StudioAudioStreamWriterAdapter.lua
+
+O adaptador implementa o contrato `writeMonoSamples(samples)` usado pelo EmulationRunner e converte cada amostra em Float32 num buffer Luau. Ele respeita `AudioStreamWriter:Space()`, envia somente a quantidade de frames disponível por `Write({buffer})` e mantém uma fila limitada quando há backpressure. Se a fila enche, descarta as amostras mais antigas para impedir latência crescente. `getSnapshot()` expõe contagens aceitas, escritas, descartadas e clipadas.
+
+O adaptador recebe um AudioStreamWriter mono já criado e ligado a um destino por um Wire; não cria a topologia de áudio. O writer usa 48.000 Hz e Float32, portanto a Machine deve ser construída com `sampleRate = 48000` para evitar drift/reamostragem:
+
+    local audioAdapter = StudioAudioStreamWriterAdapter.new({
+        writer = audioStreamWriter,
+        buffer = buffer,
+        monoLayout = Enum.AudioChannelLayout.Mono,
+        sampleRate = 48000,
+    })
+
+    local runner = EmulationRunner.new({
+        machine = machine,
+        surface = surface,
+        runService = game:GetService("RunService"),
+        onAudioSamples = function(samples)
+            audioAdapter:writeMonoSamples(samples)
+        end,
+    })
+
+**Limite crítico de plataforma:** a documentação atual marca AudioStreamWriter como disponível somente no Roblox Studio e indisponível em Team Create. Portanto este adaptador é um caminho de validação/prototipagem no Studio, não a solução de áudio de uma experiência publicada. Não substitua este limite por AudioPlayer/Sound com um asset estático: isso não fornece entrada de PCM em tempo real. A integração de áudio para produção permanece bloqueada até existir uma API de síntese PCM suportada no runtime publicado ou outra estratégia licenciada e de baixa latência. Fonte: https://create.roblox.com/docs/reference/engine/classes/AudioStreamWriter.
