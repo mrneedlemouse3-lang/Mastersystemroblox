@@ -95,6 +95,43 @@ local function run()
         expectEqual(vdp:readVRAM(0), 0xC2, "wrapped VRAM write")
     end
 
+    -- SMS data-port writes work after a VRAM-read command, target the
+    -- already-incremented address and load the read-ahead buffer.
+    do
+        local vdp = VDP.new()
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+
+        writeCommand(ports, 0x1000, 1)
+        ports:write(0x00BE, 0x11)
+        ports:write(0x00BE, 0x22)
+        writeCommand(ports, 0x1000, 0)
+        expectEqual(vdp:getSnapshot().address, 0x1001,
+            "read command prefetch increments address")
+        ports:write(0x00BE, 0x77)
+        expectEqual(vdp:readVRAM(0x1001), 0x77,
+            "data write after read command still writes VRAM")
+        expectEqual(ports:read(0x00BE), 0x77,
+            "SMS data write updates read-ahead buffer")
+    end
+
+    -- A register-write command also loads the internal address register;
+    -- subsequent data-port writes still target VRAM at that address.
+    do
+        local vdp = VDP.new()
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+
+        ports:write(0x00BF, 0xE5)
+        ports:write(0x00BF, 0x81) -- R1 = $E5, internal VRAM address = $01E5
+        expectEqual(vdp:getRegister(1), 0xE5, "register command data")
+        expectEqual(vdp:getSnapshot().address, 0x01E5,
+            "register command also updates address")
+        ports:write(0x00BE, 0x6A)
+        expectEqual(vdp:readVRAM(0x01E5), 0x6A,
+            "data write after register command targets VRAM")
+    end
+
     -- CRAM writes are 6-bit values and address only the 32-byte color RAM.
     do
         local vdp = VDP.new()
