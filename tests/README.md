@@ -9,21 +9,38 @@ A estrutura de testes deve evoluir em camadas:
 5. Integração: ROMs de teste sintéticas e, quando legalmente permitido, jogos licenciados.
 6. World: isolamento de casas, P1/P2, promoção de P2 e espectadores.
 
-## Teste inicial de RAM
+## Como executar os testes no Roblox Studio
 
-MemoryTests.lua é um ModuleScript de testes determinísticos para Core/Memory.lua.
-Com o projeto sincronizado pelo Rojo e aberto no Roblox Studio, execute:
+Com o projeto sincronizado pelo Rojo e aberto no Roblox Studio, execute cada módulo no Command Bar ou em um script de teste.
+
+### RAM
 
     local tests = require(game:GetService("ServerStorage")
         :WaitForChild("GearsystemTests")
         :WaitForChild("MemoryTests"))
     assert(tests.run())
-    print("Gearsystem RAM tests passed")
+    print("Memory tests passed")
 
-O teste cobre o mapa de 8 KiB de RAM de trabalho em $C000-$DFFF, o espelhamento
-em $E000-$FFFF, escrita ignorada fora da RAM, truncamento para 8 bits, reset e
-wrap de endereços de 16 bits.
+### Mapper Sega
 
-IMPORTANTE: os testes foram adicionados, mas ainda não foram executados em Luau
-CLI ou Roblox Studio. Não considerar o resultado aprovado até executar o comando
-acima num ambiente real.
+    local tests = require(game:GetService("ServerStorage")
+        :WaitForChild("GearsystemTests")
+        :WaitForChild("SegaMapperTests"))
+    assert(tests.run())
+    print("Sega mapper tests passed")
+
+### Barramento de memória
+
+    local tests = require(game:GetService("ServerStorage")
+        :WaitForChild("GearsystemTests")
+        :WaitForChild("BusTests"))
+    assert(tests.run())
+    print("Bus tests passed")
+
+Os testes do mapper usam uma ROM sintética cujos bancos contêm valores distintos, verificando a janela fixa de 1 KiB, a seleção das três janelas de 16 KiB, registradores e leitura de bytes ausentes no último banco. Os testes do barramento verificam a separação cartucho/RAM, o espelhamento de RAM e a escrita simultânea dos registradores do mapper na RAM.
+
+## Critério de aprovação
+
+Os módulos retornam uma tabela com a função run e usam assert para falhar na primeira divergência. Um teste só deve ser marcado como aprovado depois de ser executado em Luau CLI ou Roblox Studio. Até lá, os arquivos são testes escritos e revisados estaticamente, não resultados de execução.
+
+A compatibilidade com jogos reais exige testes adicionais de CPU, cartucho, VDP, áudio e temporização.
