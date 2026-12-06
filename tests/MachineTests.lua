@@ -52,7 +52,9 @@ local function run()
         expectEqual(cartridge.declaredSizeMatchesDump, false,
             "machine reports size mismatch without rejecting cartridge")
         expectEqual(cartridge.checksumValidation, "not_checked",
-            "machine does not claim checksum was validated")
+            "parser does not claim checksum was validated")
+        expectEqual(machine:getSnapshot().cartridgeChecksum.status, "not_checked",
+            "non-standard header offset does not receive guessed checksum result")
         expectEqual(machine.mapper.romSize, 0x4000,
             "machine keeps mapper ROM at full supplied length")
 
@@ -66,6 +68,40 @@ local function run()
             "cartridge snapshot product bytes are defensive copies")
         assert(machine.cartridge.warnings[1] ~= "external mutation",
             "cartridge snapshot warnings are defensive copies")
+    end
+
+    -- Machine performs the safe standard Sega export checksum check when the
+    -- header, mapper profile, offset and declared checksum range are known.
+    do
+        local rom = {}
+        for index = 1, 0x8000 do
+            rom[index] = 0x00 -- Zero-filled data has a zero 32 KiB checksum.
+        end
+        local header = {
+            0x54, 0x4D, 0x52, 0x20, 0x53, 0x45, 0x47, 0x41,
+            0x00, 0x00, 0x00, 0x00, -- reserved and checksum
+            0x26, 0x70, 0x20, -- packed product code and revision
+            0x4C, -- SMS export, 32 KiB checksum range
+        }
+        for index, value in ipairs(header) do
+            rom[0x7FF0 + index] = value
+        end
+
+        local machine = Machine.new(rom)
+        local checksum = machine:getSnapshot().cartridgeChecksum
+        expectEqual(checksum.status, "verified",
+            "machine validates standard Sega export checksum")
+        expectEqual(checksum.calculatedChecksum, 0,
+            "machine calculated checksum")
+        expectEqual(checksum.storedChecksum, 0,
+            "machine stored checksum")
+        expectEqual(checksum.bytesChecked, 0x7FF0,
+            "machine checksum range")
+
+        local snapshot = machine:getSnapshot()
+        snapshot.cartridgeChecksum.ranges[1].endOffset = 0
+        expectEqual(machine.cartridgeChecksum.ranges[1].endOffset, 0x7FF0,
+            "checksum ranges in snapshots are defensive deep copies")
     end
 
     -- One Machine owns and wires the CPU, memory, Sega mapper, I/O bus and VDP.
