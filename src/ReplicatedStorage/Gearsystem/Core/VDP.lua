@@ -387,7 +387,8 @@ function VDP:getNameTableBaseAddress()
 end
 
 function VDP:getBackdropPaletteIndex()
-    return BACKDROP_PALETTE_BASE + bit32.band(self.registers[8], 0x0F)
+    -- R7 selects the border/backdrop color from the second CRAM bank.
+    return BACKDROP_PALETTE_BASE + bit32.band(self.registers[7], 0x0F)
 end
 
 function VDP:_readNameTableEntry(tileX, tileY)
