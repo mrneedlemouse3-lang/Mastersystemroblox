@@ -119,6 +119,10 @@ function Z80Registers:reset(initialState)
     for key, value in pairs(state) do
         self[key] = value
     end
+    -- Counts explicit writes to F so the CPU can distinguish an instruction
+    -- that writes flags from one whose resulting flag byte merely stays equal.
+    -- POP AF and EX AF,AF' update the pair without incrementing this counter.
+    self.flagWriteCount = 0
 end
 
 function Z80Registers:get16(name)
@@ -145,6 +149,10 @@ function Z80Registers:get8(name)
     local definition = BYTE_MAP[name]
     assert(definition ~= nil, "Unknown 8-bit register: " .. name)
 
+    if name == "F" then
+        self.flagWriteCount = self.flagWriteCount + 1
+    end
+
     local pairValue = self[definition.pair]
     if definition.high then
         return math.floor(pairValue / 0x100)
@@ -170,6 +178,10 @@ function Z80Registers:set8(name, value)
     else
         self[definition.pair] = (math.floor(pairValue / 0x100) * 0x100) + value
     end
+end
+
+function Z80Registers:getFlagWriteCount()
+    return self.flagWriteCount
 end
 
 function Z80Registers:incrementRefreshRegister()
