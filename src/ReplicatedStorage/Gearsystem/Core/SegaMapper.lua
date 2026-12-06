@@ -192,6 +192,21 @@ function SegaMapper:getControlRegister()
     return self.controlRegister
 end
 
+function SegaMapper:getSnapshot()
+    return {
+        controlRegister = self.controlRegister,
+        romBankRegisters = {
+            self.bankRegisters[0],
+            self.bankRegisters[1],
+            self.bankRegisters[2],
+        },
+        cartridgeRAMSize = self.cartridgeRAMSize,
+        slot2RAMEnabled = bit32.band(self.controlRegister, 0x08) ~= 0,
+        slot2RAMBank = bit32.band(self.controlRegister, 0x04) ~= 0 and 1 or 0,
+        systemRAMOverlayEnabled = bit32.band(self.controlRegister, 0x10) ~= 0,
+    }
+end
+
 function SegaMapper:getBankRegister(slot)
     assert(
         type(slot) == "number" and slot % 1 == 0 and slot >= 0 and slot <= 2,
