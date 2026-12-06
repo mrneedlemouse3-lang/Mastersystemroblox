@@ -486,8 +486,8 @@ function Z80CPU:_executeEDBlock(extendedOpcode)
         return 16
     end
 
-    -- Block I/O operations. Input instructions put decremented B on the
-    -- upper I/O address lines; output instructions use BC before decrement.
+    -- Block I/O operations address the port with BC before B is decremented.
+    -- Their post-transfer MEMPTR rules differ for input versus output.
     local oldBC = registers:get16("BC")
     local oldB = math.floor(oldBC / 0x100)
     local portLow = oldBC % 0x100
