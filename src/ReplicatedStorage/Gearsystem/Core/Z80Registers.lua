@@ -34,6 +34,10 @@ local PAIR_NAMES = {
     "AF2", "BC2", "DE2", "HL2",
     "IX", "IY", "SP", "PC", "WZ",
 }
+local PAIR_LOOKUP = {}
+for _, pairName in ipairs(PAIR_NAMES) do
+    PAIR_LOOKUP[pairName] = true
+end
 
 local BYTE_MAP = {
     A = { pair = "AF", high = true },
@@ -119,9 +123,7 @@ end
 
 function Z80Registers:get16(name)
     assert(type(name) == "string", "Register pair name must be a string")
-    assert(RESET_STATE[name] ~= nil and name ~= "I" and name ~= "R"
-        and name ~= "IFF1" and name ~= "IFF2" and name ~= "interruptMode",
-        "Unknown 16-bit register pair: " .. name)
+    assert(PAIR_LOOKUP[name] == true, "Unknown 16-bit register pair: " .. name)
     return self[name]
 end
 
