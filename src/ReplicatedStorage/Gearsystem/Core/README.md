@@ -188,10 +188,10 @@ A máquina integra os dispositivos no nível de instruções, não de M-cycles: 
 
 ## Cabeçalho TMR SEGA de cartucho
 
-`CartridgeHeader.inspect(romBytes)` procura o cabeçalho padrão de 16 bytes nos offsets `$7FF0`, `$3FF0` e `$1FF0`, nessa ordem. Ele verifica a assinatura `TMR SEGA` e expõe o offset encontrado, os dois bytes reservados, checksum armazenado, bytes brutos de código de produto, revisão, região/sistema, código de tamanho, tamanho declarado e comprimento real do dump.
+`CartridgeHeader.inspect(romBytes)` procura o cabeçalho padrão de 16 bytes nos offsets `$7FF0`, `$3FF0` e `$1FF0`, nessa ordem. Ele verifica a assinatura `TMR SEGA` e expõe o offset encontrado, os dois bytes reservados, checksum armazenado, código de produto BCD quando válido (com bytes crus preservados), revisão, região/sistema, código de tamanho, tamanho declarado e comprimento real do dump.
 
 Os códigos de região reconhecidos são `$3` SMS Japão, `$4` SMS Export, `$5` Game Gear Japão, `$6` Game Gear Export e `$7` Game Gear Internacional. O nibble inferior descreve o tamanho declarado: `$A` 8 KiB, `$B` 16 KiB, `$C` 32 KiB, `$D` 48 KiB, `$E` 64 KiB, `$F` 128 KiB, `$0` 256 KiB, `$1` 512 KiB e `$2` 1 MiB.
 
 `Machine.new()` mantém essa análise em `machine.cartridge`, e `Machine:getSnapshot()` a expõe como `cartridge`. Cabeçalho ausente, região desconhecida ou tamanho divergente não impedem a criação da máquina. O cabeçalho pode declarar uma faixa menor que o dump real para limitar o checksum verificado no BIOS; portanto, nunca truncar o ROM pelo tamanho declarado.
 
-**Limites deliberados da primeira etapa:** o checksum é reportado como `not_checked`; o parser não calcula o intervalo de checksum, não converte o BCD do produto em um código comercial e não seleciona mapper nem SRAM automaticamente. O `SegaMapper` continua usando os bytes e o tamanho reais fornecidos. A detecção de SRAM depende de parser/heurísticas adicionais e validação por software de diagnóstico antes de ativação automática.
+**Limites deliberados da primeira etapa:** o checksum é reportado como `not_checked`; o parser ainda não calcula o intervalo de checksum nem atribui o código de produto a um título comercial, e não seleciona mapper nem SRAM automaticamente. O `SegaMapper` continua usando os bytes e o tamanho reais fornecidos. A detecção de SRAM depende de parser/heurísticas adicionais e validação por software de diagnóstico antes de ativação automática.
