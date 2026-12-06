@@ -37,6 +37,13 @@ local function isNonNegativeInteger(value)
         and value < math.huge
 end
 
+local function isInputSequence(value)
+    return type(value) == "number"
+        and value % 1 == 0
+        and value >= -1
+        and value < math.huge
+end
+
 local function newInputState()
     return {
         Up = false,
@@ -75,6 +82,7 @@ local function validateSnapshot(snapshot, houseId)
         or not isPositiveInteger(snapshot.p1UserId)
         or (snapshot.playerCount ~= 1 and snapshot.playerCount ~= 2)
         or not isPositiveInteger(snapshot.p1InputEpoch)
+        or not isInputSequence(snapshot.p1InputSequence)
         or not validateInputState(snapshot.p1InputState)
         or not validateInputState(snapshot.p2InputState) then
         return false, "invalid_session_snapshot"
@@ -84,10 +92,11 @@ local function validateSnapshot(snapshot, houseId)
         if snapshot.playerCount ~= 2
             or not isPositiveInteger(snapshot.p2UserId)
             or snapshot.p2UserId == snapshot.p1UserId
-            or not isPositiveInteger(snapshot.p2InputEpoch) then
+            or not isPositiveInteger(snapshot.p2InputEpoch)
+            or not isInputSequence(snapshot.p2InputSequence) then
             return false, "invalid_session_snapshot"
         end
-    elseif snapshot.p2InputEpoch ~= nil then
+    elseif snapshot.p2InputEpoch ~= nil or snapshot.p2InputSequence ~= nil then
         return false, "invalid_session_snapshot"
     end
 
@@ -212,11 +221,13 @@ function SessionInputRouter:applySnapshot(snapshot)
         {
             userId = snapshot.p1UserId,
             inputEpoch = snapshot.p1InputEpoch,
+            inputSequence = snapshot.p1InputSequence,
             inputState = snapshot.p1InputState,
         },
         {
             userId = snapshot.p2UserId,
             inputEpoch = snapshot.p2InputEpoch,
+            inputSequence = snapshot.p2InputSequence,
             inputState = snapshot.p2InputState,
         },
     }
@@ -240,21 +251,34 @@ function SessionInputRouter:applySnapshot(snapshot)
 
         if data.userId ~= nil then
             local sequenceRecord = self.lastInputSequences[data.userId]
-            if sequenceRecord ~= nil
-                and sequenceRecord.epoch ~= data.inputEpoch then
-                self.lastInputSequences[data.userId] = nil
+            local canApplySnapshotState = sequenceRecord == nil
+                or sequenceRecord.epoch ~= data.inputEpoch
+                or data.inputSequence >= sequenceRecord.sequence
+
+            if canApplySnapshotState then
+                for _, button in ipairs(BUTTONS) do
+                    local applied, reason = self:_setButton(
+                        playerSlot,
+                        button,
+                        data.inputState[button],
+                        false
+                    )
+                    if not applied then
+                        return false, reason
+                    end
+                end
             end
 
-            for _, button in ipairs(BUTTONS) do
-                local applied, reason = self:_setButton(
-                    playerSlot,
-                    button,
-                    data.inputState[button],
-                    false
+            if sequenceRecord == nil or sequenceRecord.epoch ~= data.inputEpoch then
+                self.lastInputSequences[data.userId] = {
+                    epoch = data.inputEpoch,
+                    sequence = data.inputSequence,
+                }
+            else
+                sequenceRecord.sequence = math.max(
+                    sequenceRecord.sequence,
+                    data.inputSequence
                 )
-                if not applied then
-                    return false, reason
-                end
             end
         end
     end

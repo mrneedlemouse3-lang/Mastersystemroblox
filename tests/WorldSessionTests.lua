@@ -67,6 +67,10 @@ local function run()
     local originalSessionId = snapshot.sessionId
     local p1InputEpoch = snapshot.p1InputEpoch
     expectEqual(type(p1InputEpoch), "number", "P1 receives an input epoch")
+    expectEqual(snapshot.p1InputSequence, -1,
+        "P1 starts with an empty input sequence baseline")
+    expectEqual(snapshot.p2InputSequence, nil,
+        "an empty P2 slot has no input sequence baseline")
     allowed, reason = manager:startSession("house-one", 101, "solo")
     expectEqual(allowed, false, "house cannot create a second concurrent session")
     expectEqual(reason, "session_exists", "duplicate session rejection reason")
@@ -109,6 +113,8 @@ local function run()
     expectEqual(inputEvent.playerSlot, 1, "P1 input is routed to controller one")
     expectEqual(inputEvent.sessionId, originalSessionId,
         "input event is bound to the active session")
+    expectEqual(manager:getSnapshot("house-one").p1InputSequence, 0,
+        "P1 snapshot exposes its last accepted sequence")
 
     local beforeP2InputRevision = manager:getSnapshot("house-one").revision
     inputAccepted, inputEvent = manager:submitInput(
@@ -118,6 +124,8 @@ local function run()
     expectEqual(inputEvent.revision, beforeP2InputRevision + 1,
         "accepted P2 input advances the session revision")
     expectEqual(inputEvent.playerSlot, 2, "P2 input is routed to controller two")
+    expectEqual(manager:getSnapshot("house-one").p2InputSequence, 0,
+        "P2 snapshot exposes its last accepted sequence")
     inputAccepted, reason = manager:submitInput(
         "house-one", 202, firstP2InputEpoch, 0, "Button1", false
     )
@@ -141,6 +149,8 @@ local function run()
     expectEqual(leaveEvent.snapshot.p2UserId, nil, "P2 slot is free after leaving")
     expectEqual(leaveEvent.snapshot.p2InputState.Button1, false,
         "leaving P2 clears its held buttons")
+    expectEqual(leaveEvent.snapshot.p2InputSequence, nil,
+        "leaving P2 removes its sequence baseline")
     expectEqual(manager:getRole("house-one", 101), "P1",
         "P1 remains in control when P2 leaves")
 
@@ -149,6 +159,8 @@ local function run()
     local rejoinedP2InputEpoch = snapshot.p2InputEpoch
     expectEqual(rejoinedP2InputEpoch ~= firstP2InputEpoch, true,
         "a new P2 membership receives a different input epoch")
+    expectEqual(snapshot.p2InputSequence, -1,
+        "rejoined P2 receives a fresh sequence baseline")
     inputAccepted, reason = manager:submitInput(
         "house-one", 202, firstP2InputEpoch, 5, "Right", true
     )
@@ -165,6 +177,10 @@ local function run()
     expectEqual(inputAccepted, true, "P1 updates a held direction")
 
     local beforePromotion = manager:getSnapshot("house-one")
+    expectEqual(beforePromotion.p1InputSequence, 1,
+        "P1 snapshot exposes the latest sequence before promotion")
+    expectEqual(beforePromotion.p2InputSequence, 0,
+        "P2 snapshot exposes the latest sequence before promotion")
     left, leaveEvent = manager:leave("house-one", 101)
     expectEqual(left, true, "P1 can leave while P2 is present")
     expectEqual(leaveEvent.eventType, "player_promoted",
@@ -178,6 +194,8 @@ local function run()
         "former P2 now owns controller one")
     expectEqual(leaveEvent.snapshot.p1InputEpoch, rejoinedP2InputEpoch,
         "promotion preserves the P2 input epoch")
+    expectEqual(leaveEvent.snapshot.p1InputSequence, 0,
+        "promotion transfers P2's input sequence baseline to P1")
     expectEqual(leaveEvent.snapshot.p2UserId, nil,
         "promotion frees controller two")
     expectEqual(leaveEvent.snapshot.p1InputState.Right, true,
@@ -198,6 +216,8 @@ local function run()
     )
     expectEqual(inputAccepted, true, "promoted P1 continues its input sequence")
     expectEqual(inputEvent.playerSlot, 1, "promoted player's input targets P1")
+    expectEqual(manager:getSnapshot("house-one").p1InputSequence, 1,
+        "promoted P1 advances the retained sequence baseline")
     inputAccepted, reason = manager:submitInput(
         "house-one", 101, p1InputEpoch, 2, "Up", true
     )

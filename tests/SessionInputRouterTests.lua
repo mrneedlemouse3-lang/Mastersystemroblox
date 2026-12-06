@@ -43,6 +43,8 @@ local function newSnapshot(sessionId, revision, p1UserId, p1Epoch,
         p2UserId = p2UserId,
         p1InputEpoch = p1Epoch,
         p2InputEpoch = p2Epoch,
+        p1InputSequence = -1,
+        p2InputSequence = p2UserId ~= nil and -1 or nil,
         spectatorCount = 0,
         p1InputState = p1State or newState(),
         p2InputState = p2State or newState(),
@@ -117,6 +119,7 @@ local function run()
     -- Input events are checked against the current slot, epoch and sequence.
     local p1InputState = newState({ Up = true, Button1 = true })
     local p1InputSnapshot = newSnapshot(8, 2, 101, 15, p1InputState)
+    p1InputSnapshot.p1InputSequence = 0
     local p1Button = makeInput(8, 101, 1, 15, 0, "Button1", true, 2)
     local inputUpdate = {
         eventType = "input",
@@ -142,6 +145,7 @@ local function run()
     -- A P2 join changes the snapshot identity and initializes the second pad.
     local p2State = newState({ Down = true })
     local joined = newSnapshot(8, 3, 101, 15, p1State, 202, 22, p2State)
+    joined.p1InputSequence = 0
     expectEqual(router:applyUpdate("house-a", {
         eventType = "player2_joined",
         snapshot = joined,
@@ -155,6 +159,8 @@ local function run()
     local p2InputSnapshot = newSnapshot(
         8, 4, 101, 15, p1State, 202, 22, p2InputState
     )
+    p2InputSnapshot.p1InputSequence = 0
+    p2InputSnapshot.p2InputSequence = 0
     local p2Left = makeInput(8, 202, 2, 22, 0, "Left", true, 4)
     expectEqual(router:applyUpdate("house-a", {
         eventType = "input",
@@ -166,6 +172,7 @@ local function run()
     -- Promotion moves P2's held state to P1 and clears the old P2 port.
     local promotedState = newState({ Down = true, Left = true })
     local promoted = newSnapshot(8, 5, 202, 22, promotedState)
+    promoted.p1InputSequence = 0
     expectEqual(router:applyUpdate("house-a", {
         eventType = "player_promoted",
         snapshot = promoted,
@@ -189,6 +196,7 @@ local function run()
     local promotedInputSnapshot = newSnapshot(
         8, 6, 202, 22, promotedInputState
     )
+    promotedInputSnapshot.p1InputSequence = 1
     local promotedInput = makeInput(
         8, 202, 1, 22, 1, "Button2", true, 6
     )
@@ -203,6 +211,7 @@ local function run()
     local staleEpochSnapshot = newSnapshot(
         8, 7, 202, 22, promotedInputState
     )
+    staleEpochSnapshot.p1InputSequence = 1
     local staleEpoch = makeInput(8, 202, 1, 21, 2, "Up", true, 7)
     local epochAccepted, epochReason = router:applyUpdate("house-a", {
         eventType = "input",
@@ -214,10 +223,12 @@ local function run()
 
     local latestState = newState()
     local latestSnapshot = newSnapshot(8, 9, 202, 22, latestState)
+    latestSnapshot.p1InputSequence = 1
     expectEqual(router:applySnapshot(latestSnapshot), true,
         "newer snapshot supersedes earlier input revisions")
     local delayedState = newState({ Button1 = true })
     local delayedSnapshot = newSnapshot(8, 8, 202, 22, delayedState)
+    delayedSnapshot.p1InputSequence = 1
     local delayedInput = makeInput(
         8, 202, 1, 22, 99, "Button1", true, 8
     )

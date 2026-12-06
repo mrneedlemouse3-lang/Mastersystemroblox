@@ -484,6 +484,9 @@ function SessionManager:getSnapshot(houseId)
         p1InputEpoch = session.inputEpochs[session.p1UserId],
         p2InputEpoch = session.p2UserId ~= nil
             and session.inputEpochs[session.p2UserId] or nil,
+        p1InputSequence = session.lastInputSequences[session.p1UserId] or -1,
+        p2InputSequence = session.p2UserId ~= nil
+            and (session.lastInputSequences[session.p2UserId] or -1) or nil,
         spectatorCount = countSpectators(session.spectators),
         p1InputState = copyInputState(session.inputStates[session.p1UserId]),
         p2InputState = copyInputState(
