@@ -1,9 +1,9 @@
 --[[
     Gearsystem Core - Incremental Z80 instruction executor
 
-    This first CPU slice supports a documented subset of the unprefixed
-    Z80 instruction set. It uses the standalone register file, 8-bit ALU
-    the memory bus and an optional independent I/O port bus. Each step
+    This CPU slice supports a documented subset of unprefixed and ED
+    instructions. It connects the register file, 8-bit ALU, memory bus and
+    optional independent I/O port bus. Each step
     executes one complete instruction and returns aggregate T-states.
 
     Not implemented here: most CB/ED/DD/FD instructions, 16-bit ADC/SBC,
