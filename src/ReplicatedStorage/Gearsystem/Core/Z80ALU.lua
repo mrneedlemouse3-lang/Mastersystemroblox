@@ -305,4 +305,107 @@ function Z80ALU.rotateAccumulator(value, previousFlags, operation)
     return result, flags
 end
 
+-- CB-prefixed rotate and shift operations. Unlike RLCA/RRCA/RLA/RRA,
+-- these operations recalculate S/Z/PV from the result and clear H/N.
+function Z80ALU.rotateShift(value, previousFlags, operation)
+    value = assertByte(value, "Value")
+    previousFlags = assertByte(previousFlags, "Previous flags")
+    assert(
+        operation == "RLC" or operation == "RRC"
+            or operation == "RL" or operation == "RR"
+            or operation == "SLA" or operation == "SRA"
+            or operation == "SLL" or operation == "SRL",
+        "Unknown CB rotate/shift operation: " .. tostring(operation)
+    )
+
+    local carryIn = bit32.band(previousFlags, FLAG.C) ~= 0 and 1 or 0
+    local carryOut
+    local result
+
+    if operation == "RLC" then
+        carryOut = math.floor(value / 0x80)
+        result = (value * 2 + carryOut) % 0x100
+    elseif operation == "RRC" then
+        carryOut = value % 2
+        result = math.floor(value / 2) + carryOut * 0x80
+    elseif operation == "RL" then
+        carryOut = math.floor(value / 0x80)
+        result = (value * 2 + carryIn) % 0x100
+    elseif operation == "RR" then
+        carryOut = value % 2
+        result = math.floor(value / 2) + carryIn * 0x80
+    elseif operation == "SLA" then
+        carryOut = math.floor(value / 0x80)
+        result = (value * 2) % 0x100
+    elseif operation == "SRA" then
+        carryOut = value % 2
+        result = math.floor(value / 2) + (value >= 0x80 and 0x80 or 0)
+    elseif operation == "SLL" then
+        carryOut = math.floor(value / 0x80)
+        result = (value * 2 + 1) % 0x100
+    else -- SRL
+        carryOut = value % 2
+        result = math.floor(value / 2)
+    end
+
+    local flags = flagsFromResult(result)
+    if PARITY[result + 1] then
+        flags = bit32.bor(flags, FLAG.PV)
+    end
+    if carryOut ~= 0 then
+        flags = bit32.bor(flags, FLAG.C)
+    end
+    return result, flags
+end
+
+-- BIT preserves carry, sets H, clears N, and mirrors Z into P/V.
+-- undocumentedSource optionally supplies the source for flag bits X/Y;
+-- for BIT (HL), the CPU passes the high byte of the effective address.
+function Z80ALU.testBit(value, bitIndex, previousFlags, undocumentedSource)
+    value = assertByte(value, "Value")
+    assert(
+        type(bitIndex) == "number" and bitIndex % 1 == 0
+            and bitIndex >= 0 and bitIndex <= 7,
+        "Bit index must be an integer from 0 to 7"
+    )
+    previousFlags = assertByte(previousFlags, "Previous flags")
+    if undocumentedSource == nil then
+        undocumentedSource = value
+    end
+    undocumentedSource = assertByte(undocumentedSource, "Undocumented flag source")
+
+    local flags = bit32.band(previousFlags, FLAG.C)
+    flags = bit32.bor(flags, FLAG.H, bit32.band(undocumentedSource, XY_MASK))
+    local mask = bit32.lshift(1, bitIndex)
+    local isSet = bit32.band(value, mask) ~= 0
+
+    if not isSet then
+        flags = bit32.bor(flags, FLAG.Z, FLAG.PV)
+    elseif bitIndex == 7 then
+        flags = bit32.bor(flags, FLAG.S)
+    end
+
+    return isSet, flags
+end
+
+function Z80ALU.resetBit(value, bitIndex)
+    value = assertByte(value, "Value")
+    assert(
+        type(bitIndex) == "number" and bitIndex % 1 == 0
+            and bitIndex >= 0 and bitIndex <= 7,
+        "Bit index must be an integer from 0 to 7"
+    )
+    return bit32.band(value, bit32.bnot(bit32.lshift(1, bitIndex)))
+end
+
+function Z80ALU.setBit(value, bitIndex)
+    value = assertByte(value, "Value")
+    assert(
+        type(bitIndex) == "number" and bitIndex % 1 == 0
+            and bitIndex >= 0 and bitIndex <= 7,
+        "Bit index must be an integer from 0 to 7"
+    )
+    return bit32.bor(value, bit32.lshift(1, bitIndex))
+end
+
 return Z80ALU
