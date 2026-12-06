@@ -56,6 +56,8 @@ local function run()
             ramFillValue = 0xA5,
         })
         expectEqual(machine.vdp.region, "pal", "machine PAL region")
+        expectEqual(machine.psg:getSnapshot().inputClockHz, 3546893,
+            "machine PAL PSG input clock")
         expectEqual(machine.vdp.hardwareProfile, "sms1", "machine SMS1 VDP profile")
         expectEqual(machine.vdp:getTStatesPerScanline(), 230, "machine PAL line length")
         expectEqual(machine.memory:read(0xC000), 0xA5, "configured RAM fill")
