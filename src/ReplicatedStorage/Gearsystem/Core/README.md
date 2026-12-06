@@ -5,8 +5,8 @@ Responsável pela emulação determinística do Master System.
 ## Implementação inicial
 
 - Memory.lua: 8 KiB de RAM de trabalho em $C000-$DFFF, espelhada em $E000-$FFFF.
-- SegaMapper.lua: leitura de ROM por bancos de 16 KiB, com os primeiros 1 KiB fixos no banco 0 e registradores Sega em $FFFC-$FFFF.
-- Bus.lua: barramento de memória separado do espaço de I/O, que encaminha leituras da janela de cartucho e da RAM do sistema. Escritas nos registradores do mapper também permanecem visíveis na RAM espelhada quando a RAM está habilitada; os bits de port $3E podem desabilitar o cartucho e a RAM interna.
+- SegaMapper.lua: ROM em bancos de 16 KiB, primeiros 1 KiB fixos no banco 0, registradores $FFFC-$FFFF e SRAM opcional de 8/16/32 KiB nos modos de slot 2 e janela $C000-$FFFF.
+- Bus.lua: barramento de memória separado do espaço de I/O, que encaminha leituras da janela de cartucho, overlays de SRAM e RAM do sistema. Escritas nos registradores do mapper também permanecem visíveis na RAM espelhada quando a RAM está habilitada e não há overlay SRAM; os bits de port $3E podem desabilitar cartucho e RAM interna.
 - MemoryControl.lua: registrador de habilitação $3E, ativo-baixo, com espelhos em portas pares $00-$3E; controla slot de cartucho, RAM interna e interface de joypads. Perfil inicial $AB simula o estado comum após o BIOS selecionar um cartucho; não simula a inicialização física com BIOS.
 - IOPortBus.lua: espaço de I/O Z80 de 16 bits, com registro de handlers pelos 8 bits inferiores, leitura open-bus configurável e callbacks que recebem o endereço completo.
 - VDP.lua: VDP SMS com 16 KiB VRAM, 32 bytes CRAM, registradores R0-R10, portas de dados/controle, renderização Mode 4, sprites, VINT/HINT e relógio agregado NTSC/PAL.
@@ -109,6 +109,16 @@ O mixer é uma aproximação digital, não uma reprodução analógica calibrada
 
 A implementação atual cobre o joypad digital padrão e leitura básica dos níveis TH; Light Phaser, Sports Pad, reset físico, sinais de TR e protocolos avançados de periféricos ainda não estão modelados.
 
+
+## Sega Mapper: SRAM de cartucho
+
+`SegaMapper.new(romBytes, {cartridgeRAMSize = 0, cartridgeRAMFillValue = 0})` aceita 0, 8 KiB, 16 KiB ou 32 KiB de SRAM. O padrão é zero (ROM-only). `Machine.new` encaminha `cartridgeRAMSize` e `cartridgeRAMFillValue` ao mapper. A SRAM não é apagada por `SegaMapper:reset()` ou `Machine:reset()`; o armazenamento em disco/bateria no Roblox ainda não está integrado.
+
+O registrador `$FFFC` usa os bits desta implementação do Sega mapper: bit 3 mapeia SRAM no slot 2 (`$8000-$BFFF`); bit 2 seleciona a metade de 16 KiB para esse slot quando existe SRAM de 32 KiB; bit 4 mapeia a primeira janela de 16 KiB da SRAM em `$C000-$FFFF`. Com 8 KiB, o conteúdo é espelhado para preencher janelas de 16 KiB. O bit 2 não seleciona banco para o overlay `$C000-$FFFF`.
+
+Ao ativar bit 4, é necessário desabilitar a RAM interna via porta `$3E` (bit 4 = 1), caso contrário há contenção de barramento no hardware real. O bus dá prioridade ao overlay de SRAM para esse endereço e suprime a escrita na RAM interna, mas o estado recomendado para software/hardware é desligar explicitamente a RAM interna antes de habilitar o overlay. SRAM no slot 2 não exige esse desligamento.
+
+Os bits `$FFFC` 7 (ROM write enable) e 1–0 (bank shift de mapper específico) ainda não são implementados. A decodificação de ROM por banks continua reduzida por `bankCount`, e diferenças entre revisões de mapper e placas precisam de testes específicos.
 ## Registrador de habilitação de memória $3E
 
 `MemoryControl.lua` modela os bits ativos-baixos do registrador. O perfil inicial `0xAB` mantém o slot de cartucho, a RAM interna e o chip de controles habilitados e desliga BIOS, card e expansão ausentes. Este é o estado de execução após o caminho comum do BIOS carregar um cartucho, e não o valor de power-on da placa real. A porta é espelhada nos endereços pares $00-$3E. `Bus.lua` consulta o bit 6 antes de encaminhar leituras/escritas ao cartucho e o bit 4 antes de acessar a RAM; o bit 2 desativa leituras em $DC/$DD e escritas de controle $3F. VDP e PSG permanecem mapeados separadamente. BIOS real, slots de card/expansão e RAM de cartucho ainda não existem.
@@ -131,7 +141,7 @@ Nenhum componente de hardware é considerado completo até possuir testes de ins
 
 ## Máquina SMS integrada
 
-`Machine.new(romBytes, options)` cria uma instância independente com RAM, mapper Sega, MemoryControl $3E, barramentos, VDP, PSG, controles e CPU Z80. Opções atuais: `region = "ntsc" | "pal"`, `hardwareProfile = "sms1" | "sms2"`, `memoryControlValue` (padrão $AB para cartucho direto sem BIOS), `ramFillValue`, `unmappedIOValue`, `sampleRate`, `sampleBufferCapacity` e estado inicial opcional em `cpuState`.
+`Machine.new(romBytes, options)` cria uma instância independente com RAM, mapper Sega, MemoryControl $3E, barramentos, VDP, PSG, controles e CPU Z80. Opções atuais: `region = "ntsc" | "pal"`, `hardwareProfile = "sms1" | "sms2"`, `memoryControlValue` (padrão $AB para cartucho direto sem BIOS), `ramFillValue`, `unmappedIOValue`, `sampleRate`, `sampleBufferCapacity` e estado inicial opcional em `cpuState`, `cartridgeRAMSize` (0, 8192, 16384 ou 32768) e `cartridgeRAMFillValue`.
 
 - `step()` executa uma instrução Z80 completa ou acknowledge, avança VDP e PSG pelo total agregado de T-states e sincroniza a linha INT.
 - `runFor(tStateBudget)` executa instruções inteiras até atingir ou ultrapassar o orçamento, avançando CPU e dispositivos em conjunto.
@@ -140,4 +150,4 @@ Nenhum componente de hardware é considerado completo até possuir testes de ins
 - `getVideoFrame()` retorna o frame de índices de paleta Mode 4 e a máscara de prioridade, sem dependência de EditableImage/Color3.
 - `getSnapshot()` fornece relógios, registradores, vídeo, áudio e controles para diagnóstico.
 
-A máquina integra os dispositivos no nível de instruções, não de M-cycles: uma escrita em I/O é aplicada durante `Z80CPU:step()`, e os relógios de VDP/PSG avançam pelo total agregado após a instrução. Ainda não há BIOS ou slots card/expansão reais, RAM de cartucho, espera de barramento, áudio analógico nem apresentação em EditableImage/Roblox.
+A máquina integra os dispositivos no nível de instruções, não de M-cycles: uma escrita em I/O é aplicada durante `Z80CPU:step()`, e os relógios de VDP/PSG avançam pelo total agregado após a instrução. Ainda não há BIOS ou slots card/expansão reais, persistência de SRAM em DataStore/arquivo, RAM/bancos de cartucho em mappers não-Sega, espera de barramento, áudio analógico nem apresentação em EditableImage/Roblox.
