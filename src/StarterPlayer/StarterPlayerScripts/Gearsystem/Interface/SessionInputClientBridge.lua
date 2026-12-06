@@ -60,6 +60,16 @@ function SessionInputClientBridge.new(options)
     assert(options.onRequestResult == nil
         or type(options.onRequestResult) == "function",
         "onRequestResult must be a function when supplied")
+    assert(options.onSessionUpdate == nil
+        or type(options.onSessionUpdate) == "function",
+        "onSessionUpdate must be a function when supplied")
+
+    local maxDeferredUpdates = options.maxDeferredUpdates or 512
+    assert(type(maxDeferredUpdates) == "number"
+        and maxDeferredUpdates % 1 == 0
+        and maxDeferredUpdates >= 1
+        and maxDeferredUpdates < math.huge,
+        "maxDeferredUpdates must be a positive finite integer")
 
     local self = setmetatable({}, SessionInputClientBridge)
     self.houseId = options.houseId
@@ -71,6 +81,11 @@ function SessionInputClientBridge.new(options)
     self.router = router
     self.bindings = bindings
     self.onRequestResult = options.onRequestResult
+    self.onSessionUpdate = options.onSessionUpdate
+    self.maxDeferredUpdates = maxDeferredUpdates
+    self.deferredUpdates = {}
+    self.updatesSuspended = options.startSuspended == true
+    self.processedDeferredUpdates = 0
     self.connections = {}
     self.started = false
     self.destroyed = false
@@ -97,6 +112,20 @@ function SessionInputClientBridge:_handleSessionUpdate(houseId, eventData, snaps
     if houseId ~= self.houseId then
         self.ignoredHouseUpdates = self.ignoredHouseUpdates + 1
         return false, "house_mismatch"
+    end
+
+    if self.updatesSuspended then
+        if #self.deferredUpdates >= self.maxDeferredUpdates then
+            self.lastError = "deferred_update_queue_full"
+            return false, self.lastError
+        end
+        table.insert(self.deferredUpdates, {
+            houseId = houseId,
+            eventData = eventData,
+            snapshot = snapshot,
+        })
+        self.lastError = nil
+        return true, "deferred"
     end
 
     local before, beforeReason = self:_getSenderSnapshot()
@@ -156,6 +185,19 @@ function SessionInputClientBridge:_handleSessionUpdate(houseId, eventData, snaps
     self.lastEventType = type(eventData) == "table" and eventData.eventType or nil
     self.processedSessionUpdates = self.processedSessionUpdates + 1
     self.lastError = nil
+    if type(self.onSessionUpdate) == "function" then
+        local callbackOK = pcall(
+            self.onSessionUpdate,
+            houseId,
+            eventData,
+            snapshot,
+            self
+        )
+        if not callbackOK then
+            -- State is already authoritative/applied; do not retry this update.
+            self.lastError = "session_update_callback_failed"
+        end
+    end
     return true
 end
 
@@ -245,6 +287,55 @@ end
 
 -- Request the server's bounded input timeline. Authorization is checked again
 -- by SessionService using the invoking Player and current house membership.
+function SessionInputClientBridge:suspendUpdates()
+    if self.destroyed then
+        return false, "destroyed"
+    end
+    self.updatesSuspended = true
+    return true, #self.deferredUpdates
+end
+
+function SessionInputClientBridge:resumeUpdates()
+    if self.destroyed then
+        return false, "destroyed"
+    end
+    if not self.updatesSuspended then
+        return true, 0
+    end
+
+    self.updatesSuspended = false
+    local pending = self.deferredUpdates
+    self.deferredUpdates = {}
+    local applied = 0
+
+    for index, update in ipairs(pending) do
+        if self.updatesSuspended then
+            for remaining = index, #pending do
+                table.insert(self.deferredUpdates, pending[remaining])
+            end
+            return true, applied
+        end
+
+        local succeeded, reason = self:_handleSessionUpdate(
+            update.houseId,
+            update.eventData,
+            update.snapshot
+        )
+        if not succeeded then
+            for remaining = index + 1, #pending do
+                table.insert(self.deferredUpdates, pending[remaining])
+            end
+            self.updatesSuspended = true
+            self.lastError = reason or "deferred_update_apply_failed"
+            return false, self.lastError
+        end
+        applied = applied + 1
+        self.processedDeferredUpdates = self.processedDeferredUpdates + 1
+    end
+
+    return true, applied
+end
+
 function SessionInputClientBridge:requestReplaySnapshot()
     if self.destroyed then
         return false, "destroyed"
@@ -325,6 +416,9 @@ function SessionInputClientBridge:getSnapshot()
         processedSessionUpdates = self.processedSessionUpdates,
         processedRequestResults = self.processedRequestResults,
         ignoredHouseUpdates = self.ignoredHouseUpdates,
+        updatesSuspended = self.updatesSuspended,
+        deferredUpdateCount = #self.deferredUpdates,
+        processedDeferredUpdates = self.processedDeferredUpdates,
         lastEventType = self.lastEventType,
         lastError = self.lastError,
     }
@@ -337,6 +431,8 @@ function SessionInputClientBridge:destroy()
 
     local stopped, stopReason = self:stop()
     local firstError = not stopped and stopReason or nil
+    self.deferredUpdates = {}
+    self.updatesSuspended = false
     local cleanup = {
         { self.bindings, "destroy" },
         { self.router, "destroy" },

@@ -176,6 +176,90 @@ local function run()
     expectEqual(completeAgain, true, "completed replay is idempotent")
     expectEqual(completeValue, true, "completed replay remains complete")
 
+    -- A later authorized server snapshot appends checkpoints without resetting
+    -- the CPU/VDP state already reconstructed from the complete original prefix.
+    local extended = newReplay()
+    extended.events = {
+        newCheckpoint(0, 100, 1, 101, newState()),
+        newCheckpoint(1, 101, 2, 101, newState(), 202, newState({ Up = true })),
+        newCheckpoint(2, 102, 3, 202, newState({ Up = true })),
+        newCheckpoint(3, 103, 4, 202,
+            newState({ Up = true, Button1 = true })),
+    }
+    extended.serverTime = 103.5
+    extended.latestEventSequence = 3
+    extended.snapshot = {
+        houseId = "house-a",
+        sessionId = 9,
+        revision = 4,
+        playerCount = 1,
+        p1UserId = 202,
+        p2UserId = nil,
+        p1InputState = newState({ Up = true, Button1 = true }),
+        p2InputState = newState(),
+    }
+    local extendedOK, extension = replayer:extend(extended)
+    expectEqual(extendedOK, true,
+        "new complete server history extends an existing reconstructed Machine")
+    expectEqual(extension.appendedEvents, 1,
+        "extension reports the appended checkpoint count")
+    expectEqual(machine.resetCount, 1,
+        "extension never resets the existing Machine")
+    local extendedAdvanced, extendedDone, extendedProgress = replayer:advance(1)
+    expectEqual(extendedAdvanced, true, "extended timeline advances")
+    expectEqual(extendedDone, true, "extended timeline catches up to the new server time")
+    expectEqual(extendedProgress.appliedEvents, 4,
+        "new checkpoint is applied after the preserved prefix")
+    expectEqual(machine.controllers[1].Button1, true,
+        "newly appended controller state reaches the Machine")
+    expectEqual(machine.resetCount, 1,
+        "continued replay preserves CPU/VDP state")
+
+    local prefixMismatch = {
+        houseId = "house-a",
+        sessionId = 9,
+        startedAt = 100,
+        serverTime = 104,
+        historyComplete = true,
+        firstEventSequence = 0,
+        latestEventSequence = 3,
+        events = {
+            newCheckpoint(0, 100, 1, 101, newState()),
+            newCheckpoint(1, 101, 2, 101, newState(), 202, newState()),
+            newCheckpoint(2, 102, 3, 202, newState({ Up = true })),
+            newCheckpoint(3, 103, 4, 202,
+                newState({ Up = true, Button1 = true })),
+        },
+        snapshot = extended.snapshot,
+    }
+    local prefixOK, prefixReason = replayer:extend(prefixMismatch)
+    expectEqual(prefixOK, false, "changed historical prefix is rejected")
+    expectEqual(prefixReason, "replay_history_prefix_mismatch",
+        "changed historical prefix rejection is explicit")
+    expectEqual(machine.resetCount, 1,
+        "rejected extension leaves the Machine untouched")
+
+    local otherSession = {
+        houseId = "house-a",
+        sessionId = 10,
+        startedAt = 100,
+        serverTime = 104,
+        historyComplete = true,
+        firstEventSequence = 0,
+        latestEventSequence = 3,
+        events = extended.events,
+        snapshot = {
+            houseId = "house-a", sessionId = 10, revision = 4,
+            playerCount = 1, p1UserId = 202, p2UserId = nil,
+            p1InputState = newState({ Up = true, Button1 = true }),
+            p2InputState = newState(),
+        },
+    }
+    local identityOK, identityReason = replayer:extend(otherSession)
+    expectEqual(identityOK, false, "another session cannot extend the timeline")
+    expectEqual(identityReason, "replay_identity_mismatch",
+        "session identity rejection is explicit")
+
     -- Truncated history cannot be used to reconstruct a console from power-on.
     local incompleteMachine = newMachine("ntsc")
     local incompleteReplayer = SessionInputTimelineReplayer.new({

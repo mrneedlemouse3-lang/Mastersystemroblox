@@ -161,6 +161,7 @@ local function run()
     local order = {}
     local sender, router, bindings = newComponents(order)
     local requestResults = {}
+    local sessionNotifications = {}
     local bridge = SessionInputClientBridge.new({
         houseId = "house-a",
         sessionUpdateRemote = sessionRemote,
@@ -170,6 +171,13 @@ local function run()
         sender = sender,
         router = router,
         bindings = bindings,
+        onSessionUpdate = function(houseId, eventData, snapshot)
+            table.insert(sessionNotifications, {
+                houseId = houseId,
+                eventType = eventData.eventType,
+                revision = snapshot ~= nil and snapshot.revision or nil,
+            })
+        end,
         onRequestResult = function(operation, succeeded, value)
             table.insert(requestResults, { operation, succeeded, value })
             return true
@@ -228,6 +236,38 @@ local function run()
         "ordinary input update does not rebind held keys")
     expectEqual(bridge:getSnapshot().processedSessionUpdates, 2,
         "both valid house updates are counted")
+    expectEqual(#sessionNotifications, 2,
+        "runtime observer receives each applied update")
+
+    expectEqual(bridge:suspendUpdates(), true,
+        "bridge can suspend remote updates during replay")
+    local deferredSnapshotA = newSnapshot("house-a", 8, 3, 101, 22)
+    local deferredSnapshotB = newSnapshot("house-a", 8, 4, 101, 22)
+    expectEqual(bridge:_handleSessionUpdate("house-a", {
+        eventType = "input", revision = 3,
+    }, deferredSnapshotA), true, "first update is queued while suspended")
+    expectEqual(bridge:_handleSessionUpdate("house-a", {
+        eventType = "input", revision = 4,
+    }, deferredSnapshotB), true, "second update is queued while suspended")
+    expectEqual(router.updates, 2,
+        "suspension prevents early Machine controller mutation")
+    expectEqual(sender.updates, 2,
+        "suspension prevents early sender reconciliation")
+    expectEqual(bridge:getSnapshot().deferredUpdateCount, 2,
+        "snapshot exposes the deferred FIFO size")
+    local resumed, resumedCount = bridge:resumeUpdates()
+    expectEqual(resumed, true, "bridge resumes and drains deferred updates")
+    expectEqual(resumedCount, 2, "resume reports the number of updates applied")
+    expectEqual(router.updates, 4,
+        "deferred snapshots reach the router in FIFO order")
+    expectEqual(sender.updates, 4,
+        "sender follows router for deferred updates")
+    expectEqual(bridge:getSnapshot().deferredUpdateCount, 0,
+        "successful resume empties the deferred queue")
+    expectEqual(bridge:getSnapshot().processedDeferredUpdates, 2,
+        "bridge records how many deferred updates were processed")
+    expectEqual(sessionNotifications[4].revision, 4,
+        "observer receives the latest deferred revision")
 
     resultRemote.OnClientEvent:Fire("input", false, {
         reason = "not_allowed_to_control_from_here",
@@ -290,6 +330,36 @@ local function run()
         "missing replay remote reason is stable")
     expectEqual(failingBridge:destroy(), true,
         "failed bridge can be destroyed")
+
+    local limitedSession = newRemote()
+    local limitedResult = newRemote()
+    local limitedOrder = {}
+    local limitedSender, limitedRouter, limitedBindings =
+        newComponents(limitedOrder)
+    local limitedBridge = SessionInputClientBridge.new({
+        houseId = "house-a",
+        sessionUpdateRemote = limitedSession,
+        requestResultRemote = limitedResult,
+        sender = limitedSender,
+        router = limitedRouter,
+        bindings = limitedBindings,
+        maxDeferredUpdates = 1,
+        startSuspended = true,
+    })
+    expectEqual(limitedBridge:_handleSessionUpdate("house-a", {
+        eventType = "session_started", snapshot = snapshot,
+    }, snapshot), true, "bounded bridge accepts one suspended update")
+    local overflow, overflowReason = limitedBridge:_handleSessionUpdate(
+        "house-a", { eventType = "input" }, snapshot
+    )
+    expectEqual(overflow, false,
+        "bounded bridge refuses updates after reaching its capacity")
+    expectEqual(overflowReason, "deferred_update_queue_full",
+        "queue overflow has an explicit failure reason")
+    expectEqual(limitedRouter.updates, 0,
+        "queue overflow never applies an update out of order")
+    expectEqual(limitedBridge:destroy(), true,
+        "destroy cleans pending deferred updates")
 
     expectEqual(bridge:destroy(), true, "bridge destroys its components")
     expectEqual(bindings.destroyed, true, "bindings are destroyed")

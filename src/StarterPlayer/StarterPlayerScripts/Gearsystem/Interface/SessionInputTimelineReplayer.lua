@@ -76,6 +76,36 @@ local function statesEqual(left, right)
     return true
 end
 
+local function copyCheckpoint(event)
+    return {
+        sequence = event.sequence,
+        serverTime = event.serverTime,
+        revision = event.revision,
+        p1UserId = event.p1UserId,
+        p2UserId = event.p2UserId,
+        p1InputState = copyInputState(event.p1InputState),
+        p2InputState = copyInputState(event.p2InputState),
+    }
+end
+
+local function checkpointsEqual(left, right)
+    return left.sequence == right.sequence
+        and left.serverTime == right.serverTime
+        and left.revision == right.revision
+        and left.p1UserId == right.p1UserId
+        and left.p2UserId == right.p2UserId
+        and statesEqual(left.p1InputState, right.p1InputState)
+        and statesEqual(left.p2InputState, right.p2InputState)
+end
+
+local function copyTimeline(events)
+    local copy = {}
+    for index, event in ipairs(events) do
+        copy[index] = copyCheckpoint(event)
+    end
+    return copy
+end
+
 local function validateCheckpoint(event, expectedSequence, previousTime, previousRevision, startedAt, serverTime)
     if type(event) ~= "table"
         or not isSafeInteger(event.sequence)
@@ -326,7 +356,7 @@ function SessionInputTimelineReplayer:load(replay)
     if self.targetTStates == nil then
         return self:_fail("replay_duration_out_of_range")
     end
-    self.events = replay.events
+    self.events = copyTimeline(replay.events)
     self.nextEventIndex = 1
     self.appliedEvents = 0
     self.executedInstructions = 0
@@ -336,6 +366,77 @@ function SessionInputTimelineReplayer:load(replay)
         newInputState(),
     }
     return true
+end
+
+-- Append a newer server snapshot without resetting the already reconstructed
+-- Machine. Earlier checkpoints are immutable; a changed or missing prefix
+-- would make deterministic continuation unsafe and is rejected.
+function SessionInputTimelineReplayer:extend(replay)
+    if self.destroyed then
+        return false, "destroyed"
+    end
+    if not self.loaded then
+        return false, "not_loaded"
+    end
+    if self.failed then
+        return false, self.lastError or "replay_failed"
+    end
+
+    local valid, reason = validateReplay(replay)
+    if not valid then
+        return false, reason
+    end
+    if replay.houseId ~= self.houseId
+        or replay.sessionId ~= self.sessionId
+        or replay.startedAt ~= self.startedAt then
+        return false, "replay_identity_mismatch"
+    end
+    if replay.serverTime < self.serverTime then
+        return false, "replay_time_regressed"
+    end
+
+    local previousCount = #self.events
+    if #replay.events < previousCount then
+        return false, "replay_history_rewound"
+    end
+    for index = 1, previousCount do
+        if not checkpointsEqual(self.events[index], replay.events[index]) then
+            return false, "replay_history_prefix_mismatch"
+        end
+    end
+    for index = previousCount + 1, #replay.events do
+        if replay.events[index].serverTime < self.serverTime then
+            return false, "replay_event_before_previous_snapshot"
+        end
+    end
+
+    local targetTStates = self:_targetForTime(replay.serverTime)
+    if targetTStates == nil then
+        return false, "replay_duration_out_of_range"
+    end
+    local clockOK, currentTStates = pcall(
+        self.machine.getTotalTStates,
+        self.machine
+    )
+    if not clockOK or not isSafeInteger(currentTStates)
+        or currentTStates < 0 then
+        return false, "machine_clock_unavailable"
+    end
+
+    self.events = copyTimeline(replay.events)
+    self.serverTime = replay.serverTime
+    self.targetTStates = math.max(
+        self.targetTStates,
+        targetTStates,
+        currentTStates
+    )
+    self.done = false
+    return true, {
+        appendedEvents = #self.events - previousCount,
+        eventCount = #self.events,
+        serverTime = self.serverTime,
+        targetTStates = self.targetTStates,
+    }
 end
 
 function SessionInputTimelineReplayer:advance(maxInstructions)
