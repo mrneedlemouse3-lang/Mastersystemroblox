@@ -52,7 +52,7 @@ A implementação independente de Z80Registers.lua foi estruturada com os pares 
 
 Z80CPU.lua é uma implementação nova em Luau que consome Z80Registers.lua, Z80ALU.lua e um objeto que implemente read/write de memória. O primeiro subconjunto implementa operações básicas de LD, ALU, INC/DEC, ADD HL,rr, saltos, chamadas/retornos, stack, RST, HALT, DI/EI e retorna o total agregado de T-states de cada instrução.
 
-A tabela de ciclos foi conferida conceitualmente com as tabelas do upstream, mas o executor ainda não realiza callbacks de cada M-cycle nem espera de barramento. CB/ED/DD/FD, DAA, blocos, I/O, interrupções e EI delay continuam pendentes. A suíte Z80CPUTests verifica alguns fluxos sintéticos e precisa ser executada em Luau/Studio.
+Na etapa inicial registrada neste trecho, a tabela de ciclos foi conferida conceitualmente com as tabelas do upstream, mas o executor ainda não realizava callbacks de cada M-cycle nem espera de barramento. Naquele estágio, CB/ED/DD/FD, DAA, blocos, I/O, interrupções e EI delay estavam pendentes. As atualizações posteriores deste documento registram as funcionalidades acrescentadas desde então; a suíte Z80CPUTests ainda precisa ser executada em Luau/Studio.
 
 
 
