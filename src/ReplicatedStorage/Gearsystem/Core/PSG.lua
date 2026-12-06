@@ -123,7 +123,13 @@ function PSG:reset()
 end
 
 function PSG:_resetNoiseGenerator()
-    self.noiseCounter = 0x10
+    local rate = bit32.band(self.noiseRegister, 0x03)
+    if rate == 3 then
+        -- Rate 3 is clocked by tone channel 2, not by this local divider.
+        self.noiseCounter = 0
+    else
+        self.noiseCounter = bit32.lshift(0x10, rate)
+    end
     self.noiseDividerOutput = false
     self.noiseLfsr = 0x8000
 end
