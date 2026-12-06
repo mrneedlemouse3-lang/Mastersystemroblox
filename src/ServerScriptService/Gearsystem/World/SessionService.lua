@@ -201,9 +201,11 @@ function SessionService:_handleInput(
                 snapshot = snapshot,
             })
         end
-        self:_sendResult(
-            player, "input", false, "not_allowed_to_control_from_here"
-        )
+        self:_sendResult(player, "input", false, {
+            reason = "not_allowed_to_control_from_here",
+            inputEpoch = inputEpoch,
+            sequence = sequence,
+        })
         return
     end
 
@@ -216,7 +218,11 @@ function SessionService:_handleInput(
             input = result,
         })
     else
-        self:_sendResult(player, "input", false, result)
+        self:_sendResult(player, "input", false, {
+            reason = result,
+            inputEpoch = inputEpoch,
+            sequence = sequence,
+        })
     end
 end
 

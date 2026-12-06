@@ -67,6 +67,8 @@ Inscreva o listener antes de solicitar WatchHouse/StartSession para não perder 
 
 O módulo não carrega ROMs, não cria uma Machine e não sincroniza o instante de início, o ciclo de CPU ou o estado interno do console entre espectadores tardios. Para multiplayer determinístico completo ainda são necessários um bootstrap client/server, início de emulação coordenado, distribuição licenciada da ROM e um protocolo de sincronização/replay ou savestate. A suíte usa uma Machine simulada, não RemoteEvents reais.
 
+O sender mantém separado o estado confirmado pelo servidor e as transições locais ainda pendentes. Snapshots incorporam sequências aceitas e removem apenas comandos confirmados; RequestResult de rejeição usa {reason, inputEpoch, sequence} para descartar somente a transição correspondente. Assim uma rejeição atrasada não cancela botões posteriores independentes. A suíte cobre entradas sobrepostas, eco do servidor enquanto outra entrada está pendente e reconciliação por rejeição identificada.
+
 ## StudioAudioStreamWriterAdapter.lua
 
 O adaptador implementa o contrato `writeMonoSamples(samples)` usado pelo EmulationRunner e converte cada amostra em Float32 num buffer Luau. Ele respeita `AudioStreamWriter:Space()`, envia somente a quantidade de frames disponível por `Write({buffer})` e mantém uma fila limitada quando há backpressure. Se a fila enche, descarta as amostras mais antigas para impedir latência crescente. `getSnapshot()` expõe contagens aceitas, escritas, descartadas e clipadas.

@@ -267,24 +267,20 @@ function SessionInputSender:applyServerInput(input)
     if input.revision > self.revision then
         return false, "missing_session_snapshot"
     end
-    if input.sequence < self.lastSequence then
+    if input.sequence < self.serverSequence then
         return false, "stale_input_sequence"
     end
-
-    self.serverSequence = math.max(self.serverSequence, input.sequence)
-    self.serverInputStates[input.button] = input.pressed
-    self.lastSequence = math.max(self.lastSequence, input.sequence)
-
-    local pending = {}
-    for _, item in ipairs(self.pendingInputs) do
-        if item.sequence > self.serverSequence then
-            table.insert(pending, item)
+    if input.sequence == self.serverSequence then
+        if self.serverInputStates[input.button] ~= input.pressed then
+            return false, "invalid_input_event"
         end
+        -- applySnapshot() already supplied the authoritative state for this
+        -- revision. Treat the matching event as an idempotent confirmation.
+        return true, false
     end
-    self.pendingInputs = pending
-    self:_rebuildInputState()
-    self.lastError = nil
-    return true, true
+
+    -- The event and snapshot must describe the same accepted transition.
+    return false, "missing_session_snapshot"
 end
 
 function SessionInputSender:applyUpdate(houseId, eventData, snapshot)
@@ -392,8 +388,25 @@ function SessionInputSender:handleRequestResult(operation, succeeded, value)
         self.lastError = nil
         return true
     end
-    self.lastError = type(value) == "string" and value or "input_rejected"
-    self.pendingInputs = {}
+    local reason = type(value) == "table" and value.reason or value
+    self.lastError = type(reason) == "string" and reason or "input_rejected"
+
+    if type(value) == "table"
+        and value.inputEpoch == self.inputEpoch
+        and isNonNegativeInteger(value.sequence) then
+        local pending = {}
+        for _, item in ipairs(self.pendingInputs) do
+            if item.sequence ~= value.sequence then
+                table.insert(pending, item)
+            end
+        end
+        self.pendingInputs = pending
+    else
+        -- Compatibility fallback for legacy rejection payloads without an
+        -- epoch/sequence identity. New SessionService responses are precise.
+        self.pendingInputs = {}
+    end
+
     self:_rebuildInputState()
     return false, self.lastError
 end

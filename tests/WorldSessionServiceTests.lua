@@ -222,16 +222,23 @@ local function run()
     feedback = lastDelivery(remotes.RequestResult, player2)
     expectEqual(feedback.arguments[2], false,
         "player who leaves the permitted house cannot keep controlling")
-    expectEqual(feedback.arguments[3], "not_allowed_to_control_from_here",
+    expectEqual(feedback.arguments[3].reason, "not_allowed_to_control_from_here",
         "input is proximity-checked after the P2 join")
+    expectEqual(feedback.arguments[3].inputEpoch, p2InputEpoch,
+        "denied input result carries the membership epoch")
+    expectEqual(feedback.arguments[3].sequence, 0,
+        "denied input result identifies the rejected sequence")
 
     houses["house-one"].access[player2.UserId] = true
+    -- The client consumed sequence zero despite the rejection; gaps are valid.
     remotes.SubmitInput:fireServer(
-        player2, "house-one", p2InputEpoch, 0, "Button1", true
+        player2, "house-one", p2InputEpoch, 1, "Button1", true
     )
     snapshot = service.sessionManager:getSnapshot("house-one")
     expectEqual(snapshot.p2InputState.Button1, true,
         "P2 input is forwarded to the session state")
+    expectEqual(snapshot.p2InputSequence, 1,
+        "server accepts the next monotonic sequence after a denied request")
     update = lastDelivery(remotes.SessionUpdate, player2)
     expectEqual(update.arguments[2].input.revision, snapshot.revision,
         "input event revision matches the broadcast snapshot revision")
@@ -240,7 +247,7 @@ local function run()
     -- snapshot, otherwise every local Machine can keep that button stuck.
     houses["house-one"].access[player2.UserId] = false
     remotes.SubmitInput:fireServer(
-        player2, "house-one", p2InputEpoch, 1, "Left", true
+        player2, "house-one", p2InputEpoch, 2, "Left", true
     )
     snapshot = service.sessionManager:getSnapshot("house-one")
     expectEqual(snapshot.p2InputState.Button1, false,
@@ -252,10 +259,15 @@ local function run()
         "proximity loss broadcasts a controller reset")
     expectEqual(update.arguments[3].p2InputState.Button1, false,
         "controller reset snapshot contains released buttons")
+    feedback = lastDelivery(remotes.RequestResult, player2)
+    expectEqual(feedback.arguments[3].reason, "not_allowed_to_control_from_here",
+        "out-of-range transition returns a structured rejection")
+    expectEqual(feedback.arguments[3].sequence, 2,
+        "out-of-range rejection identifies its exact input sequence")
     houses["house-one"].access[player2.UserId] = true
 
     remotes.SubmitInput:fireServer(
-        spectator, "house-one", p2InputEpoch, 1, "Button1", false
+        spectator, "house-one", p2InputEpoch, 3, "Button1", false
     )
     feedback = lastDelivery(remotes.RequestResult, spectator)
     expectEqual(feedback.arguments[1], "input", "spectator input feedback")

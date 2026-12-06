@@ -107,6 +107,31 @@ local function run()
     sent, sequence = sender:setButton("Up", false)
     expectEqual(sent, true, "P1 releases the button")
     expectEqual(sequence, 1, "P1 sequence advances after echo")
+    sent, sequence = sender:setButton("Button1", true)
+    expectEqual(sent, true, "P1 can queue another button before echo")
+    expectEqual(sequence, 2, "later optimistic input advances local sequence")
+    local firstEcho = {
+        houseId = "house-a",
+        sessionId = 12,
+        revision = 3,
+        userId = 101,
+        playerSlot = 1,
+        inputEpoch = 50,
+        sequence = 1,
+        button = "Up",
+        pressed = false,
+    }
+    local firstEchoSnapshot = newSnapshot(
+        12, 3, 101, 50, 1, newState({ Button1 = true })
+    )
+    firstEchoSnapshot.p1InputState.Up = false
+    expectEqual(sender:applyUpdate("house-a", {
+        eventType = "input",
+        input = firstEcho,
+    }, firstEchoSnapshot), true,
+        "valid echo is accepted while a later sequence is pending")
+    expectEqual(sender:getSnapshot().pendingInputCount, 1,
+        "later optimistic command remains pending after earlier echo")
 
     -- A P2 can resume its sequence after being promoted into P1.
     local p2Remote = newRemote()
@@ -191,6 +216,52 @@ local function run()
         "a rejected in-flight sequence is not reused")
     expectEqual(sender:handleRequestResult("input", true), true,
         "successful result clears the error")
+
+    -- A newer controller_reset snapshot updates confirmed state even while
+    -- multiple optimistic transitions are pending. A rejection removes only
+    -- the exact request, preserving any later transition still in flight.
+    sent, sequence = sender:setButton("Up", true)
+    expectEqual(sent, true, "sender can queue a new press")
+    expectEqual(sequence, 2, "new press consumes the next monotonic sequence")
+    sent, sequence = sender:setButton("Button1", true)
+    expectEqual(sent, true, "sender can queue a second button")
+    expectEqual(sequence, 3, "second pending input has its own sequence")
+    local resetSnapshot = newSnapshot(
+        12, 3, 101, 50, 0, newState({ Up = true }),
+        nil, nil, nil, newState()
+    )
+    expectEqual(sender:applyUpdate("house-a", {
+        eventType = "controller_reset",
+        snapshot = resetSnapshot,
+    }, resetSnapshot), true, "controller reset snapshot is applied")
+    expectEqual(sender:getSnapshot().pendingInputCount, 2,
+        "snapshot retains transitions newer than server baseline")
+    expectEqual(sender:getSnapshot().inputState.Button1, true,
+        "later pending transition remains optimistic")
+    rejected, rejectionReason = sender:handleRequestResult(
+        "input", false, {
+            reason = "not_allowed_to_control_from_here",
+            inputEpoch = 50,
+            sequence = 2,
+        }
+    )
+    expectEqual(rejected, false, "precise input rejection is surfaced")
+    expectEqual(rejectionReason, "not_allowed_to_control_from_here",
+        "structured rejection reason is preserved")
+    expectEqual(sender:getSnapshot().pendingInputCount, 1,
+        "only the rejected sequence is removed")
+    expectEqual(sender:getSnapshot().inputState.Up, true,
+        "rejected press returns to confirmed server state")
+    expectEqual(sender:getSnapshot().inputState.Button1, true,
+        "unrelated pending button remains active")
+    local serverAck = newSnapshot(
+        12, 4, 101, 50, 3, newState({ Up = true, Button1 = true }),
+        nil, nil, nil, newState()
+    )
+    expectEqual(sender:applySnapshot(serverAck), true,
+        "later accepted state is reconciled")
+    expectEqual(sender:getSnapshot().pendingInputCount, 0,
+        "server snapshot acknowledges the remaining pending transition")
 
     -- A newer controller_reset snapshot updates confirmed state even while a
     -- later optimistic input is pending. The rejected request then discards it.
