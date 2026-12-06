@@ -232,6 +232,9 @@ local function run()
     snapshot = service.sessionManager:getSnapshot("house-one")
     expectEqual(snapshot.p2InputState.Button1, true,
         "P2 input is forwarded to the session state")
+    update = lastDelivery(remotes.SessionUpdate, player2)
+    expectEqual(update.arguments[2].input.revision, snapshot.revision,
+        "input event revision matches the broadcast snapshot revision")
 
     -- Losing proximity while holding a button must broadcast a neutralized
     -- snapshot, otherwise every local Machine can keep that button stuck.

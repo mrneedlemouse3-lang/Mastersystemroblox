@@ -97,18 +97,26 @@ local function run()
     local firstP2InputEpoch = snapshot.p2InputEpoch
     expectEqual(type(firstP2InputEpoch), "number", "P2 receives an input epoch")
 
+    local beforeP1InputRevision = manager:getSnapshot("house-one").revision
     local inputAccepted, inputEvent = manager:submitInput(
         "house-one", 101, p1InputEpoch, 0, "Up", true
     )
     expectEqual(inputAccepted, true, "P1 input is accepted")
+    expectEqual(inputEvent.revision, beforeP1InputRevision + 1,
+        "accepted P1 input advances the session revision")
+    expectEqual(manager:getSnapshot("house-one").revision, inputEvent.revision,
+        "P1 input event revision matches the canonical snapshot")
     expectEqual(inputEvent.playerSlot, 1, "P1 input is routed to controller one")
     expectEqual(inputEvent.sessionId, originalSessionId,
         "input event is bound to the active session")
 
+    local beforeP2InputRevision = manager:getSnapshot("house-one").revision
     inputAccepted, inputEvent = manager:submitInput(
         "house-one", 202, firstP2InputEpoch, 0, "Button1", true
     )
     expectEqual(inputAccepted, true, "P2 input is accepted")
+    expectEqual(inputEvent.revision, beforeP2InputRevision + 1,
+        "accepted P2 input advances the session revision")
     expectEqual(inputEvent.playerSlot, 2, "P2 input is routed to controller two")
     inputAccepted, reason = manager:submitInput(
         "house-one", 202, firstP2InputEpoch, 0, "Button1", false

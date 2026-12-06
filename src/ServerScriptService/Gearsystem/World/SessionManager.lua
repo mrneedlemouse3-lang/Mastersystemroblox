@@ -287,6 +287,9 @@ function SessionManager:submitInput(houseId, userId, inputEpoch, sequence, butto
 
     session.inputStates[userId][button] = pressed
     session.lastInputSequences[userId] = sequence
+    -- Revision versions the complete controller snapshot, so a delayed
+    -- input event cannot overwrite a newer state already received by a client.
+    session.revision = session.revision + 1
 
     -- The server caller broadcasts this validated event to every client
     -- running the house session. No video or audio payload is generated here.

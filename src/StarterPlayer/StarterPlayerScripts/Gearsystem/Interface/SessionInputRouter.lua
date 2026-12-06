@@ -277,6 +277,7 @@ function SessionInputRouter:_applyInput(input, snapshot)
     if type(input) ~= "table"
         or input.houseId ~= self.houseId
         or not isPositiveInteger(input.sessionId)
+        or not isPositiveInteger(input.revision)
         or not isPositiveInteger(input.userId)
         or (input.playerSlot ~= 1 and input.playerSlot ~= 2)
         or not isPositiveInteger(input.inputEpoch)
@@ -297,7 +298,26 @@ function SessionInputRouter:_applyInput(input, snapshot)
         or (self.sessionId ~= nil and input.sessionId < self.sessionId) then
         return false, "stale_session"
     end
+    if snapshot.revision < input.revision then
+        return false, "invalid_input_event"
+    end
 
+    local previousRevision = -1
+    if self.sessionId == input.sessionId then
+        previousRevision = self.revision
+    end
+
+    local previous = self.lastInputSequences[input.userId]
+    if previous ~= nil and previous.epoch == input.inputEpoch
+        and input.sequence <= previous.sequence then
+        return false, "stale_input_sequence"
+    end
+    if input.revision <= previousRevision then
+        return false, "stale_input_revision"
+    end
+
+    -- A full snapshot carries the input event's resulting button state. Apply
+    -- it before accepting the event; never replay an event over a newer snapshot.
     if self.sessionId == nil or input.sessionId > self.sessionId
         or snapshot.revision > self.revision then
         local applied, snapshotReason = self:applySnapshot(snapshot)
@@ -313,21 +333,15 @@ function SessionInputRouter:_applyInput(input, snapshot)
         or self.slotEpochs[input.playerSlot] ~= input.inputEpoch then
         return false, "stale_input_epoch"
     end
-
-    local previous = self.lastInputSequences[input.userId]
-    if previous ~= nil and previous.epoch == input.inputEpoch
-        and input.sequence <= previous.sequence then
-        return false, "stale_input_sequence"
+    if self.revision ~= input.revision then
+        -- The supplied snapshot is newer than this input. Its state wins.
+        return false, "stale_input_revision"
     end
 
-    local updated, updateReason = self:_setButton(
-        input.playerSlot,
-        input.button,
-        input.pressed,
-        false
-    )
-    if not updated then
-        return false, updateReason
+    local snapshotState = input.playerSlot == 1
+        and snapshot.p1InputState or snapshot.p2InputState
+    if snapshotState[input.button] ~= input.pressed then
+        return false, "invalid_input_event"
     end
 
     self.lastInputSequences[input.userId] = {
