@@ -298,6 +298,68 @@ local function run()
         expectEqual(registers.IFF2, false, "DI clears IFF2")
     end
 
+    -- NMI exits HALT, preserves the prior IFF1 in IFF2 and vectors to $0066.
+    do
+        local cpu, memory = createMachine({ [0] = 0x76 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 4, "HALT before NMI")
+        cpu:requestNMI()
+        expectEqual(cpu:step(), 11, "NMI acknowledge T-states")
+        expectEqual(cpu:isHalted(), false, "NMI releases HALT")
+        expectEqual(registers:get16("PC"), 0x0066, "NMI vector")
+        expectEqual(registers:get16("SP"), 0xDFEE, "NMI stack pointer")
+        expectEqual(memory[0xDFEE], 1, "NMI pushes return low byte")
+        expectEqual(memory[0xDFEF], 0, "NMI pushes return high byte")
+        expectEqual(registers.IFF1, false, "NMI clears IFF1")
+        expectEqual(registers.IFF2, false, "NMI copies old IFF1 to IFF2")
+    end
+
+    -- EI inhibits a queued INT until one full following instruction completes.
+    do
+        local cpu = createMachine({
+            [0] = 0xFB, -- EI
+            [1] = 0x00, -- NOP
+            [2] = 0x76, -- HALT (must not execute before accepted INT)
+        })
+        local registers = cpu:getRegisters()
+        cpu:requestInterrupt()
+        expectEqual(cpu:step(), 4, "EI delayed enable")
+        expectEqual(registers:get16("PC"), 1, "EI advances PC")
+        expectEqual(cpu:step(), 4, "instruction after EI executes")
+        expectEqual(registers:get16("PC"), 2, "post-EI instruction completes")
+        expectEqual(cpu:step(), 13, "IM 0 RST $38 acknowledge")
+        expectEqual(registers:get16("PC"), 0x0038, "IM 0 default vector")
+        expectEqual(registers.IFF1, false, "INT clears IFF1")
+        expectEqual(registers.IFF2, false, "INT clears IFF2")
+    end
+
+    -- IM 1 vectors to $0038 and IM 2 reads the little-endian vector table.
+    do
+        local im1 = createMachine({ [0] = 0x00 }, { IFF1 = true, IFF2 = true, interruptMode = 1 })
+        im1:requestInterrupt()
+        expectEqual(im1:step(), 13, "IM 1 acknowledge T-states")
+        expectEqual(im1:getRegisters():get16("PC"), 0x0038, "IM 1 vector")
+
+        local im2 = createMachine({
+            [0x12FF] = 0x34, [0x1300] = 0x12,
+        }, { I = 0x12, IFF1 = true, IFF2 = true, interruptMode = 2 })
+        im2:requestInterrupt(0xFF)
+        expectEqual(im2:step(), 19, "IM 2 acknowledge T-states")
+        expectEqual(im2:getRegisters():get16("PC"), 0x1234, "IM 2 vector table target")
+    end
+
+    -- A maskable interrupt wakes HALT only when IFF1 is set.
+    do
+        local cpu = createMachine({ [0] = 0x76 }, { IFF1 = false, IFF2 = false })
+        expectEqual(cpu:step(), 4, "enter HALT with interrupts disabled")
+        cpu:requestInterrupt()
+        expectEqual(cpu:step(), 4, "masked INT does not wake HALT")
+        expectEqual(cpu:isHalted(), true, "masked INT keeps HALT active")
+        cpu:requestNMI()
+        expectEqual(cpu:step(), 11, "NMI wakes masked HALT")
+        expectEqual(cpu:isHalted(), false, "NMI exits masked HALT")
+    end
+
     -- runFor consumes whole instructions and can exceed the requested budget.
     do
         local cpu = createMachine({ [0] = 0x00, [1] = 0x00, [2] = 0x00 })
