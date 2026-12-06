@@ -258,6 +258,31 @@ local function run()
             "upper checksum range end")
     end
 
+    -- Size code 0 extends the standard Sega checksum to 256 KiB.
+    do
+        local rom = makeROM(0x40000, 0x7FF0, 0x40)
+        for address = 0, 0x7FEF do
+            rom[address + 1] = 0x00
+        end
+        for address = 0x8000, 0x3FFFF do
+            rom[address + 1] = 0x00
+        end
+        rom[0x7FFA + 1] = 0x00
+        rom[0x7FFA + 2] = 0x00
+
+        local checksum = CartridgeHeader.verifyChecksum(
+            rom, CartridgeHeader.inspect(rom), "sega"
+        )
+        expectEqual(checksum.status, "verified", "valid 256 KiB BIOS checksum")
+        expectEqual(checksum.bytesChecked, 0x3FFF0,
+            "256 KiB checksum window length")
+        expectEqual(#checksum.ranges, 3, "256 KiB checksum range count")
+        expectEqual(checksum.ranges[3].startOffset, 0x20000,
+            "third checksum range start")
+        expectEqual(checksum.ranges[3].endOffset, 0x40000,
+            "third checksum range end")
+    end
+
     -- Unsupported mapper/region/range and truncated checksum windows are not
     -- labelled as invalid. A real BIOS may use mapper-specific bank paging.
     do
