@@ -198,6 +198,109 @@ local function run()
             "malformed header reports the exact validation contract")
     end
 
+    -- Standard export SMS BIOS checksum for size code C covers $0000-$7FEF.
+    -- The checksum bytes live in the excluded header and therefore do not
+    -- contribute to this calculation.
+    do
+        local rom = makeROM(0x8000, 0x7FF0, 0x4C)
+        for address = 0, 0x7FEF do
+            rom[address + 1] = 0x00
+        end
+        rom[0x7FFA + 1] = 0x00
+        rom[0x7FFA + 2] = 0x00
+
+        local metadata = CartridgeHeader.inspect(rom)
+        local checksum = CartridgeHeader.verifyChecksum(rom, metadata, "sega")
+        expectEqual(checksum.status, "verified", "valid 32 KiB BIOS checksum")
+        expectEqual(checksum.storedChecksum, 0, "stored zero checksum")
+        expectEqual(checksum.calculatedChecksum, 0, "calculated zero checksum")
+        expectEqual(checksum.bytesChecked, 0x7FF0, "32 KiB checksum range length")
+        expectEqual(checksum.ranges[1].startOffset, 0, "checksum range start")
+        expectEqual(checksum.ranges[1].endOffset, 0x7FF0, "checksum range end")
+        expectEqual(checksum.reason, nil, "valid checksum has no failure reason")
+
+        rom[0x0100 + 1] = 0x01
+        local mismatch = CartridgeHeader.verifyChecksum(
+            rom,
+            CartridgeHeader.inspect(rom),
+            "sega"
+        )
+        expectEqual(mismatch.status, "mismatch", "damaged ROM checksum mismatch")
+        expectEqual(mismatch.calculatedChecksum, 1, "mismatch calculated value")
+        expectEqual(mismatch.reason,
+            "stored_checksum_differs_from_calculated_value",
+            "checksum mismatch reason")
+    end
+
+    -- Size code F includes the first 32 KiB and the banked range through
+    -- $1FFFF under the standard Sega mapper checksum sequence.
+    do
+        local rom = makeROM(0x20000, 0x7FF0, 0x4F)
+        for address = 0, 0x7FEF do
+            rom[address + 1] = 0x00
+        end
+        for address = 0x8000, 0x1FFFF do
+            rom[address + 1] = 0x00
+        end
+        rom[0x7FFA + 1] = 0x00
+        rom[0x7FFA + 2] = 0x00
+
+        local checksum = CartridgeHeader.verifyChecksum(
+            rom, CartridgeHeader.inspect(rom), "sega"
+        )
+        expectEqual(checksum.status, "verified", "valid 128 KiB BIOS checksum")
+        expectEqual(checksum.bytesChecked, 0x1FFF0,
+            "128 KiB checksum windows length")
+        expectEqual(#checksum.ranges, 2, "128 KiB checksum range count")
+        expectEqual(checksum.ranges[2].startOffset, 0x8000,
+            "upper checksum range start")
+        expectEqual(checksum.ranges[2].endOffset, 0x20000,
+            "upper checksum range end")
+    end
+
+    -- Unsupported mapper/region/range and truncated checksum windows are not
+    -- labelled as invalid. A real BIOS may use mapper-specific bank paging.
+    do
+        local rom = makeROM(0x8000, 0x7FF0, 0x4C)
+        local metadata = CartridgeHeader.inspect(rom)
+        local wrongMapper = CartridgeHeader.verifyChecksum(rom, metadata, "codemasters")
+        expectEqual(wrongMapper.status, "not_checked", "Codemasters checksum not inferred")
+        expectEqual(wrongMapper.reason, "standard_sega_mapper_not_confirmed",
+            "non-standard mapper reason")
+
+        local noMapper = CartridgeHeader.verifyChecksum(rom, metadata)
+        expectEqual(noMapper.status, "not_checked", "mapper must be explicit")
+
+        local japanese = makeROM(0x8000, 0x7FF0, 0x3C)
+        local japaneseResult = CartridgeHeader.verifyChecksum(
+            japanese, CartridgeHeader.inspect(japanese), "sega"
+        )
+        expectEqual(japaneseResult.status, "not_checked",
+            "Japanese SMS header is not export BIOS checksum target")
+        expectEqual(japaneseResult.reason, "export_sms_bios_checksum_not_applicable",
+            "Japanese checksum reason")
+
+        local unsupportedSize = makeROM(0xC000, 0x7FF0, 0x4D)
+        local unsupportedResult = CartridgeHeader.verifyChecksum(
+            unsupportedSize, CartridgeHeader.inspect(unsupportedSize), "sega"
+        )
+        expectEqual(unsupportedResult.status, "not_checked",
+            "buggy 48 KiB checksum range not validated")
+        expectEqual(unsupportedResult.reason, "checksum_range_code_not_supported",
+            "unsupported range reason")
+
+        local shortDump = makeROM(0x10000, 0x7FF0, 0x4F)
+        local incomplete = CartridgeHeader.verifyChecksum(
+            shortDump, CartridgeHeader.inspect(shortDump), "sega"
+        )
+        expectEqual(incomplete.status, "incomplete",
+            "short dump does not produce false checksum mismatch")
+        expectEqual(incomplete.requiredSizeBytes, 0x20000,
+            "required checksum range length")
+        expectEqual(incomplete.actualSizeBytes, 0x10000,
+            "actual short dump length")
+    end
+
     -- Missing and truncated signatures return a safe not-present result.
     do
         local noHeader = CartridgeHeader.inspect(makeROM(0x8000, nil))
