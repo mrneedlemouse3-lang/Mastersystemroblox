@@ -111,7 +111,7 @@ local function run()
         expectEqual(pixels[8], 17, "horizontal flip reads leftmost source pixel")
         expectEqual(priority[1], true, "nonzero priority tile hides sprites")
         expectEqual(priority[2], false, "color zero remains transparent to sprites")
-        expectEqual(pixels[9], 0, "vertical flip reads source row seven")
+        expectEqual(pixels[9], 2, "vertical flip reads source row seven")
     end
 
     -- Horizontal scroll wraps the name table and exposes a blank fine-scroll
