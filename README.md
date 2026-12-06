@@ -13,11 +13,11 @@ Projeto de emulador Sega Master System em Luau para Roblox, com uma experiência
 
 ## Estado atual
 
-A base contém RAM, barramentos de memória e I/O, mapper Sega, register file e executor Z80 parcial, VDP com renderização/composição Mode 4, clock NTSC/PAL e IRQs aproximadas, PSG SN76489 com quatro canais e captura PCM mono opcional, além de portas digitais de controles P1/P2. A classe Machine conecta CPU, RAM, mapper, VDP, PSG e controles; os testes cobrem também integração Z80→PSG e leitura dos joypads. Os testes foram escritos e revisados, mas ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há CPU Z80 completa, timing VDP/HCounter ciclo-a-ciclo, FM/YM2413, saída gráfica/áudio Roblox ou experiência jogável. O projeto ainda não é um emulador pronto para executar jogos comerciais.
+A base contém RAM, barramentos de memória e I/O, mapper Sega, registro de habilitação $3E com gating de cartucho/RAM/joypads, register file e executor Z80 parcial, VDP com renderização/composição Mode 4 e clock NTSC/PAL aproximado, PSG SN76489 com quatro canais e captura PCM mono opcional, além de portas digitais P1/P2. A classe Machine conecta CPU, RAM, mapper, MemoryControl, VDP, PSG e controles; os testes escritos cobrem integração Z80→PSG, leitura dos joypads e gating de memória. Os testes foram escritos e revisados, mas ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há CPU Z80 completa, timing VDP/HCounter ciclo-a-ciclo, FM/YM2413, saída gráfica/áudio Roblox ou experiência jogável. O projeto ainda não é um emulador pronto para executar jogos comerciais.
 
 ## Desenvolvimento
 
-O projeto usa um mapeamento inicial para Rojo em default.project.json. Os scripts Luau e testes são adicionados incrementalmente na branch `bootstrap/gearssystem-foundation`, com commits pequenos e verificáveis. O núcleo não carrega ROMs de arquivos nem reproduz áudio/vídeo por APIs Roblox nesta etapa; as saídas atuais são estruturas de frame e amostras PCM para integração posterior.
+O projeto usa um mapeamento inicial para Rojo em default.project.json. Os scripts Luau e testes são adicionados incrementalmente na branch `bootstrap/gearssystem-foundation`, com commits pequenos e verificáveis. O núcleo não carrega ROMs de arquivos, não inclui BIOS e não reproduz áudio/vídeo por APIs Roblox nesta etapa; as saídas atuais são estruturas de frame e amostras PCM para integração posterior. O valor inicial do registrador $3E é $AB, um perfil de execução direta de cartucho equivalente ao estado comum após a seleção do cartucho pelo BIOS, e não uma simulação do power-on físico.
 
 ## ROMs e licenciamento
 
