@@ -523,14 +523,23 @@ local function run()
     -- ED interrupt-mode instructions set the mode consumed by INT acknowledge.
     do
         local cpu = createMachine({
-            [0] = 0xED, [1] = 0x56,
-            [2] = 0xED, [3] = 0x5E,
+            [0] = 0xED, [1] = 0x46, -- IM 0
+            [2] = 0xED, [3] = 0x4E, -- IM 0 alias
+            [4] = 0xED, [5] = 0x66, -- IM 0 alias
+            [6] = 0xED, [7] = 0x6E, -- IM 0 alias
+            [8] = 0xED, [9] = 0x56, -- IM 1
+            [10] = 0xED, [11] = 0x76, -- IM 1 alias
+            [12] = 0xED, [13] = 0x5E, -- IM 2
+            [14] = 0xED, [15] = 0x7E, -- IM 2 alias
         })
         local registers = cpu:getRegisters()
-        expectEqual(cpu:step(), 8, "IM 1 instruction T-states")
-        expectEqual(registers:getInterruptMode(), 1, "IM 1 mode")
-        expectEqual(cpu:step(), 8, "IM 2 instruction T-states")
-        expectEqual(registers:getInterruptMode(), 2, "IM 2 mode")
+        for _, mode in ipairs({
+            0, 0, 0, 0, 1, 1, 2, 2,
+        }) do
+            expectEqual(cpu:step(), 8, "IM instruction T-states")
+            expectEqual(registers:getInterruptMode(), mode,
+                "IM documented/alias opcode mode")
+        end
     end
 
     -- runFor consumes whole instructions and can exceed the requested budget.
@@ -1622,15 +1631,37 @@ local function run()
             "JP (HL) leaves MEMPTR unchanged")
     end
 
-    -- Unsupported prefixes fail loudly instead of silently becoming NOP.
+    -- Reserved ED encodings execute as two-byte, 8-T-state NOPs on the
+    -- NMOS Z80. Include the unused slots between block-instruction families.
     do
-        local cpu = createMachine({ [0] = 0xED, [1] = 0x00 })
-        local ok, message = pcall(function()
-            cpu:step()
-        end)
-        expectEqual(ok, false, "unsupported ED opcode")
-        assert(string.find(tostring(message), "Unsupported Z80 opcode", 1, true) ~= nil,
-            "unsupported opcode error must identify the failure")
+        local reservedRanges = {
+            { 0x00, 0x3F },
+            { 0x80, 0x9F },
+            { 0xA4, 0xA7 },
+            { 0xAC, 0xAF },
+            { 0xB4, 0xB7 },
+            { 0xBC, 0xBF },
+            { 0xC0, 0xFF },
+        }
+        for _, range in ipairs(reservedRanges) do
+            for opcode = range[1], range[2] do
+                local cpu = createMachine({
+                    [0] = 0xED, [1] = opcode,
+                }, { AF = 0x55AA, BC = 0x1234, DE = 0x5678,
+                    HL = 0x9ABC, SP = 0xD000 })
+                local registers = cpu:getRegisters()
+                expectEqual(cpu:step(), 8,
+                    string.format("ED %02X reserved NOP T-states", opcode))
+                expectEqual(registers:get16("PC"), 2,
+                    string.format("ED %02X reserved NOP length", opcode))
+                expectEqual(registers:get8("R"), 2,
+                    string.format("ED %02X reserved NOP refresh count", opcode))
+                expectEqual(registers:get16("BC"), 0x1234,
+                    string.format("ED %02X reserved NOP preserves BC", opcode))
+                expectEqual(registers:get16("HL"), 0x9ABC,
+                    string.format("ED %02X reserved NOP preserves HL", opcode))
+            end
+        end
     end
 
     return true
