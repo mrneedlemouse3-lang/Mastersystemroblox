@@ -38,6 +38,8 @@ function SessionService.new(options)
         "Server game catalog resolver is required")
     assert(type(options.canAccessHouse) == "function",
         "Server house access/proximity check is required")
+    assert(type(options.getServerTimeNow) == "function",
+        "Server-synchronized getServerTimeNow callback is required")
     assert(type(options.remotes) == "table", "Session remotes are required")
 
     for _, remoteName in ipairs(REQUIRED_REMOTES) do
@@ -50,6 +52,8 @@ function SessionService.new(options)
     self.resolveHouse = options.resolveHouse
     self.resolveGame = options.resolveGame
     self.canAccessHouse = options.canAccessHouse
+    self.getServerTimeNow = options.getServerTimeNow
+    self.inputHistoryCapacity = options.inputHistoryCapacity
     self.remotes = options.remotes
     self.connections = {}
     self.started = false
@@ -64,6 +68,8 @@ function SessionService.new(options)
                 and self:_canAccessHouse(player, house)
         end,
         resolveGame = self.resolveGame,
+        getServerTimeNow = self.getServerTimeNow,
+        inputHistoryCapacity = self.inputHistoryCapacity,
         canJoinPlayer2 = function(houseId, userId)
             local player = self:_getPlayer(userId)
             local house = self:_getHouse(houseId)
@@ -247,6 +253,32 @@ function SessionService:_handlePlayerRemoving(player)
     for _, change in ipairs(changes) do
         self:_emitHouse(change.houseId, change.event)
     end
+end
+
+-- The server may expose this through a RemoteFunction/response bridge. Never
+-- return a history to a client that is no longer a permitted house member.
+function SessionService:getReplaySnapshot(player, houseId)
+    local playerOK, userId = pcall(function()
+        return player.UserId
+    end)
+    if not playerOK or type(userId) ~= "number"
+        or userId < 1 or userId % 1 ~= 0 then
+        return false, "invalid_player"
+    end
+
+    local house = self:_getHouse(houseId)
+    if house == nil or not self:_canAccessHouse(player, house) then
+        return false, "not_allowed_to_watch"
+    end
+    if self.sessionManager:getRole(houseId, userId) == nil then
+        return false, "not_session_member"
+    end
+
+    local replay, reason = self.sessionManager:getReplaySnapshot(houseId)
+    if replay == nil then
+        return false, reason
+    end
+    return true, replay
 end
 
 function SessionService:start()

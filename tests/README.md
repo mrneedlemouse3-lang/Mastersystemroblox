@@ -31,7 +31,7 @@ O script copia src/ e tests/ para uma pasta temporária, traduz somente as expre
 
 ## Cobertura atual
 
-- Sessões World: exclusividade de uma única sessão ativa de jogador entre casas e remoção global de espectadores/participantes no evento de desconexão.
+- Sessões World: exclusividade de uma única sessão ativa de jogador entre casas, remoção global de espectadores/participantes no evento de desconexão e checkpoints P1/P2 com relógio injetável, ordem cronológica, retenção circular limitada e sinalização quando o histórico inicial foi descartado.
 - FrameSurface: converte frames Mode 4 indexados em CRAM para buffer RGBA 256×192, compartilha uma EditableImage entre dois ImageLabels, reutiliza buffer, empacota RGBA em uma escrita u32 little-endian por pixel, valida dimensões/índices e restaura os conteúdos/libera a imagem. Os testes injetam API de buffer/AssetService e não executam EditableImage real.
 - EmulationRunner: clock fixo NTSC/PAL, orçamento derivado do timing VDP, carry de T-states fracionários e dívida por overshoot de instrução, apresentação inicial e a cada frame concluído, descarte limitado de backlog e contagem de frames/ciclos perdidos, drenagem de PCM, start/stop/destroy, erros e rejeição de delta inválido. Usa doubles para Machine, RunService, superfície e áudio; não testa a carga de CPU nem a Engine real.
 - SessionInputRouter: aplica snapshots de entrada P1/P2, valida houseId/sessionId/inputEpoch/sequence, rejeita duplicatas e eventos atrasados, preserva a sequência ao promover P2 para P1, limpa os dois pads no encerramento e ignora snapshots de sessões antigas. Usa uma Machine simulada e não testa RemoteEvents reais.

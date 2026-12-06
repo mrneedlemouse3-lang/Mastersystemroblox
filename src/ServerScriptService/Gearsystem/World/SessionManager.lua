@@ -42,6 +42,13 @@ local function isValidGameId(gameId)
     return type(gameId) == "string" and string.match(gameId, "%S") ~= nil
 end
 
+local function isFiniteNonNegative(value)
+    return type(value) == "number"
+        and value == value
+        and value >= 0
+        and value < math.huge
+end
+
 local function newInputState()
     return {
         Up = false,
@@ -91,7 +98,19 @@ function SessionManager.new(options)
     assert(type(options.canWatchHouse) == "function",
         "canWatchHouse callback is required")
 
+    local getServerTimeNow = options.getServerTimeNow
+    assert(getServerTimeNow == nil or type(getServerTimeNow) == "function",
+        "getServerTimeNow must be a function when supplied")
+    local inputHistoryCapacity = options.inputHistoryCapacity or 2048
+    assert(type(inputHistoryCapacity) == "number"
+        and inputHistoryCapacity % 1 == 0
+        and inputHistoryCapacity >= 1,
+        "inputHistoryCapacity must be a positive integer")
+
     local self = setmetatable({}, SessionManager)
+    self.getServerTimeNow = getServerTimeNow or os.clock
+    self.inputHistoryCapacity = inputHistoryCapacity
+    self.lastServerTime = nil
     self.isHouseOwner = options.isHouseOwner
     self.resolveGame = options.resolveGame
     self.canJoinPlayer2 = options.canJoinPlayer2
@@ -101,6 +120,59 @@ function SessionManager.new(options)
     self.nextSessionId = 0
     self.nextInputEpoch = 0
     return self
+end
+
+-- Production supplies Workspace:GetServerTimeNow through an injected closure,
+-- so all clients can compare events against the same server time base.
+function SessionManager:_readServerTime()
+    local ok, serverTime = pcall(self.getServerTimeNow)
+    if not ok or not isFiniteNonNegative(serverTime) then
+        return nil, "server_clock_unavailable"
+    end
+
+    -- Keep the event stream monotonic if the underlying clock is adjusted.
+    if self.lastServerTime ~= nil and serverTime < self.lastServerTime then
+        serverTime = self.lastServerTime
+    end
+    self.lastServerTime = serverTime
+    return serverTime
+end
+
+-- Store complete controller-state checkpoints rather than deltas. This keeps
+-- role changes and controller resets replayable as well as ordinary buttons.
+function SessionManager:_recordTimelineState(session, serverTime)
+    local timeline = session.inputTimeline
+    if serverTime < timeline.lastServerTime then
+        serverTime = timeline.lastServerTime
+    end
+
+    local sequence = timeline.nextSequence
+    timeline.nextSequence = sequence + 1
+    local entry = {
+        sequence = sequence,
+        serverTime = serverTime,
+        revision = session.revision,
+        p1UserId = session.p1UserId,
+        p2UserId = session.p2UserId,
+        p1InputState = copyInputState(session.inputStates[session.p1UserId]),
+        p2InputState = copyInputState(
+            session.p2UserId ~= nil and session.inputStates[session.p2UserId] or nil
+        ),
+    }
+
+    local index
+    if timeline.count < self.inputHistoryCapacity then
+        index = ((timeline.first + timeline.count - 1) % self.inputHistoryCapacity) + 1
+        timeline.count = timeline.count + 1
+    else
+        index = timeline.first
+        timeline.first = (timeline.first % self.inputHistoryCapacity) + 1
+        timeline.truncated = true
+    end
+
+    timeline.buffer[index] = entry
+    timeline.lastServerTime = serverTime
+    return sequence
 end
 
 function SessionManager:_allocateInputEpoch()
@@ -145,11 +217,25 @@ function SessionManager:startSession(houseId, ownerUserId, gameId)
         return false, "game_unavailable"
     end
 
+    local startedAt, clockReason = self:_readServerTime()
+    if startedAt == nil then
+        return false, clockReason
+    end
+
     self.nextSessionId = self.nextSessionId + 1
     local ownerInputEpoch = self:_allocateInputEpoch()
     local session = {
         houseId = houseId,
         sessionId = self.nextSessionId,
+        startedAt = startedAt,
+        inputTimeline = {
+            buffer = {},
+            first = 1,
+            count = 0,
+            nextSequence = 0,
+            lastServerTime = startedAt,
+            truncated = false,
+        },
         gameId = gameId,
         gameTitle = type(gameMetadata.title) == "string"
             and gameMetadata.title or gameId,
@@ -171,6 +257,7 @@ function SessionManager:startSession(houseId, ownerUserId, gameId)
 
     self.sessions[houseId] = session
     self.activePlayerHouseByUserId[ownerUserId] = houseId
+    self:_recordTimelineState(session, startedAt)
     return true, self:getSnapshot(houseId)
 end
 
@@ -206,6 +293,11 @@ function SessionManager:joinPlayer2(houseId, userId)
         return false, joinReason
     end
 
+    local serverTime, clockReason = self:_readServerTime()
+    if serverTime == nil then
+        return false, clockReason
+    end
+
     session.spectators[userId] = nil
     session.p2UserId = userId
     session.inputStates[userId] = newInputState()
@@ -213,6 +305,7 @@ function SessionManager:joinPlayer2(houseId, userId)
     session.inputEpochs[userId] = self:_allocateInputEpoch()
     self.activePlayerHouseByUserId[userId] = houseId
     session.revision = session.revision + 1
+    self:_recordTimelineState(session, serverTime)
     return true, self:getSnapshot(houseId)
 end
 
@@ -288,11 +381,17 @@ function SessionManager:submitInput(houseId, userId, inputEpoch, sequence, butto
         return false, "stale_input_sequence"
     end
 
+    local serverTime, clockReason = self:_readServerTime()
+    if serverTime == nil then
+        return false, clockReason
+    end
+
     session.inputStates[userId][button] = pressed
     session.lastInputSequences[userId] = sequence
     -- Revision versions the complete controller snapshot, so a delayed
     -- input event cannot overwrite a newer state already received by a client.
     session.revision = session.revision + 1
+    self:_recordTimelineState(session, serverTime)
 
     -- The server caller broadcasts this validated event to every client
     -- running the house session. No video or audio payload is generated here.
@@ -301,6 +400,7 @@ function SessionManager:submitInput(houseId, userId, inputEpoch, sequence, butto
         houseId = houseId,
         sessionId = session.sessionId,
         revision = session.revision,
+        serverTime = serverTime,
         userId = userId,
         playerSlot = playerSlot,
         inputEpoch = inputEpoch,
@@ -330,16 +430,25 @@ function SessionManager:releaseUserInputs(houseId, userId)
     local changed = false
     for _, button in ipairs(BUTTONS) do
         if inputState[button] then
-            inputState[button] = false
             changed = true
+            break
         end
     end
-
     if not changed then
         return true, false
     end
 
+    local serverTime, clockReason = self:_readServerTime()
+    if serverTime == nil then
+        return false, clockReason
+    end
+
+    for _, button in ipairs(BUTTONS) do
+        inputState[button] = false
+    end
+
     session.revision = session.revision + 1
+    self:_recordTimelineState(session, serverTime)
     return true, true, self:getSnapshot(houseId)
 end
 
@@ -363,12 +472,18 @@ function SessionManager:leave(houseId, userId)
     end
 
     if session.p2UserId == userId then
+        local serverTime, clockReason = self:_readServerTime()
+        if serverTime == nil then
+            return false, clockReason
+        end
+
         session.p2UserId = nil
         session.inputStates[userId] = nil
         session.lastInputSequences[userId] = nil
         session.inputEpochs[userId] = nil
         self.activePlayerHouseByUserId[userId] = nil
         session.revision = session.revision + 1
+        self:_recordTimelineState(session, serverTime)
         return true, {
             eventType = "player2_left",
             releasedPlayerSlot = 2,
@@ -382,6 +497,11 @@ function SessionManager:leave(houseId, userId)
 
     local promotedUserId = session.p2UserId
     if promotedUserId ~= nil then
+        local serverTime, clockReason = self:_readServerTime()
+        if serverTime == nil then
+            return false, clockReason
+        end
+
         local promotedState = copyInputState(session.inputStates[promotedUserId])
         session.p1UserId = promotedUserId
         session.p2UserId = nil
@@ -391,6 +511,7 @@ function SessionManager:leave(houseId, userId)
         self.activePlayerHouseByUserId[userId] = nil
         session.inputStates[promotedUserId] = promotedState
         session.revision = session.revision + 1
+        self:_recordTimelineState(session, serverTime)
 
         return true, {
             eventType = "player_promoted",
@@ -445,6 +566,51 @@ function SessionManager:getActivePlayerHouseId(userId)
     return self.activePlayerHouseByUserId[userId]
 end
 
+function SessionManager:getReplaySnapshot(houseId)
+    if not isValidHouseId(houseId) then
+        return nil, "invalid_house_id"
+    end
+
+    local session = self.sessions[houseId]
+    if session == nil then
+        return nil, "session_not_found"
+    end
+
+    local serverTime, clockReason = self:_readServerTime()
+    if serverTime == nil then
+        return nil, clockReason
+    end
+
+    local timeline = session.inputTimeline
+    local events = {}
+    for offset = 0, timeline.count - 1 do
+        local index = ((timeline.first + offset - 1) % self.inputHistoryCapacity) + 1
+        local entry = timeline.buffer[index]
+        table.insert(events, {
+            sequence = entry.sequence,
+            serverTime = entry.serverTime,
+            revision = entry.revision,
+            p1UserId = entry.p1UserId,
+            p2UserId = entry.p2UserId,
+            p1InputState = copyInputState(entry.p1InputState),
+            p2InputState = copyInputState(entry.p2InputState),
+        })
+    end
+
+    return {
+        houseId = houseId,
+        sessionId = session.sessionId,
+        startedAt = session.startedAt,
+        serverTime = serverTime,
+        historyComplete = not timeline.truncated,
+        firstEventSequence = events[1] ~= nil and events[1].sequence
+            or timeline.nextSequence,
+        latestEventSequence = timeline.nextSequence - 1,
+        events = events,
+        snapshot = self:getSnapshot(houseId),
+    }
+end
+
 function SessionManager:getRole(houseId, userId)
     if not isValidHouseId(houseId) or not isValidUserId(userId) then
         return nil
@@ -482,6 +648,10 @@ function SessionManager:getSnapshot(houseId)
         gameId = session.gameId,
         gameTitle = session.gameTitle,
         playerCount = session.playerCount,
+        startedAt = session.startedAt,
+        timelineEventCount = session.inputTimeline.count,
+        timelineLatestSequence = session.inputTimeline.nextSequence - 1,
+        timelineTruncated = session.inputTimeline.truncated,
         p1UserId = session.p1UserId,
         p2UserId = session.p2UserId,
         p1InputEpoch = session.inputEpochs[session.p1UserId],

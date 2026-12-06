@@ -31,7 +31,12 @@ local function run()
         },
     }
 
+    local serverNow = 100
     local manager = SessionManager.new({
+        getServerTimeNow = function()
+            return serverNow
+        end,
+        inputHistoryCapacity = 32,
         isHouseOwner = function(houseId, userId)
             return owners[houseId] == userId
         end,
@@ -63,6 +68,11 @@ local function run()
     expectEqual(snapshot.p2UserId, nil, "P2 starts empty")
     expectEqual(snapshot.playerCount, 2, "trusted catalog supplies player count")
     expectEqual(snapshot.spectatorCount, 0, "new session has no spectators")
+    expectEqual(snapshot.startedAt, serverNow, "session start uses server time")
+    expectEqual(snapshot.timelineEventCount, 1,
+        "session starts with an initial input-state checkpoint")
+    expectEqual(snapshot.timelineTruncated, false,
+        "new session history is complete")
 
     local originalSessionId = snapshot.sessionId
     local p1InputEpoch = snapshot.p1InputEpoch
@@ -101,6 +111,7 @@ local function run()
     local firstP2InputEpoch = snapshot.p2InputEpoch
     expectEqual(type(firstP2InputEpoch), "number", "P2 receives an input epoch")
 
+    serverNow = 101
     local beforeP1InputRevision = manager:getSnapshot("house-one").revision
     local inputAccepted, inputEvent = manager:submitInput(
         "house-one", 101, p1InputEpoch, 0, "Up", true
@@ -113,9 +124,12 @@ local function run()
     expectEqual(inputEvent.playerSlot, 1, "P1 input is routed to controller one")
     expectEqual(inputEvent.sessionId, originalSessionId,
         "input event is bound to the active session")
+    expectEqual(inputEvent.serverTime, serverNow,
+        "accepted controller event carries server time")
     expectEqual(manager:getSnapshot("house-one").p1InputSequence, 0,
         "P1 snapshot exposes its last accepted sequence")
 
+    serverNow = 102
     local beforeP2InputRevision = manager:getSnapshot("house-one").revision
     inputAccepted, inputEvent = manager:submitInput(
         "house-one", 202, firstP2InputEpoch, 0, "Button1", true
@@ -126,6 +140,23 @@ local function run()
     expectEqual(inputEvent.playerSlot, 2, "P2 input is routed to controller two")
     expectEqual(manager:getSnapshot("house-one").p2InputSequence, 0,
         "P2 snapshot exposes its last accepted sequence")
+
+    local replay, replayReason = manager:getReplaySnapshot("house-one")
+    expectEqual(replay ~= nil, true, "active session exposes a replay history")
+    expectEqual(replayReason, nil, "replay lookup succeeds")
+    expectEqual(replay.historyComplete, true,
+        "history is complete before its capacity is exceeded")
+    expectEqual(replay.startedAt, 100, "history retains the session start time")
+    expectEqual(#replay.events, 4,
+        "history records start, P2 join and both controller changes")
+    expectEqual(replay.events[1].serverTime, 100,
+        "first checkpoint is anchored at session start")
+    expectEqual(replay.events[3].p1InputState.Up, true,
+        "history captures accepted P1 input state")
+    expectEqual(replay.events[4].p2InputState.Button1, true,
+        "history captures accepted P2 input state")
+    expectEqual(replay.snapshot.revision, manager:getSnapshot("house-one").revision,
+        "history includes the canonical current snapshot")
 
     inputAccepted, reason = manager:submitInput(
         "house-one", 202, firstP2InputEpoch, 9007199254740992, "Right", true
@@ -333,6 +364,45 @@ local function run()
         "last player's disconnect ends the remaining session")
     expectEqual(manager:getActivePlayerHouseId(202), nil,
         "last player disconnect releases the active-house lock")
+
+    local boundedNow = 10
+    local boundedManager = SessionManager.new({
+        getServerTimeNow = function()
+            return boundedNow
+        end,
+        inputHistoryCapacity = 2,
+        isHouseOwner = function(houseId, userId)
+            return owners[houseId] == userId
+        end,
+        resolveGame = function(gameId)
+            return games[gameId]
+        end,
+        canJoinPlayer2 = function()
+            return true
+        end,
+        canWatchHouse = function()
+            return true
+        end,
+    })
+    local boundedStarted, boundedStart = boundedManager:startSession(
+        "house-one", 101, "duo"
+    )
+    expectEqual(boundedStarted, true, "bounded history test session starts")
+    boundedNow = 11
+    expectEqual(boundedManager:submitInput(
+        "house-one", 101, boundedStart.p1InputEpoch, 0, "Up", true
+    ), true, "bounded history accepts first controller change")
+    boundedNow = 12
+    expectEqual(boundedManager:submitInput(
+        "house-one", 101, boundedStart.p1InputEpoch, 1, "Up", false
+    ), true, "bounded history accepts second controller change")
+    local boundedReplay = boundedManager:getReplaySnapshot("house-one")
+    expectEqual(boundedReplay.historyComplete, false,
+        "ring buffer marks evicted start history incomplete")
+    expectEqual(#boundedReplay.events, 2,
+        "ring buffer retains only configured capacity")
+    expectEqual(boundedReplay.events[1].serverTime, 11,
+        "ring buffer remains chronological after wraparound")
 
     return true
 end

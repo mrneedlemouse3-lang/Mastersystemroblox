@@ -153,9 +153,14 @@ local function run()
         RequestResult = newRemote(),
     }
 
+    local serverNow = 500
     local service = SessionService.new({
         players = players,
         remotes = remotes,
+        getServerTimeNow = function()
+            serverNow = serverNow + 0.01
+            return serverNow
+        end,
         resolveHouse = function(houseId)
             return houses[houseId]
         end,
@@ -185,6 +190,8 @@ local function run()
     local snapshot = service.sessionManager:getSnapshot("house-one")
     expectEqual(snapshot.p1UserId, owner.UserId,
         "authenticated Player becomes P1")
+    expectEqual(type(snapshot.startedAt), "number",
+        "service supplies the shared server clock to sessions")
     local startResult = lastDelivery(remotes.RequestResult, owner)
     expectEqual(startResult.arguments[2], true, "owner start succeeds")
 
@@ -202,6 +209,20 @@ local function run()
     remotes.WatchHouse:fireServer(spectator, "house-one")
     expectEqual(service.sessionManager:getRole("house-one", spectator.UserId),
         "spectator", "watch request records spectator role")
+    local replayAllowed, replay = service:getReplaySnapshot(spectator, "house-one")
+    expectEqual(replayAllowed, true,
+        "authorized spectator can retrieve replay history")
+    expectEqual(replay.historyComplete, true,
+        "new spectator receives complete retained history")
+    expectEqual(replay.snapshot.sessionId, snapshot.sessionId,
+        "replay response is bound to the active session")
+    local outsiderReplay, outsiderReplayReason = service:getReplaySnapshot(
+        outsider, "house-one"
+    )
+    expectEqual(outsiderReplay, false,
+        "unauthorized visitor cannot retrieve replay history")
+    expectEqual(outsiderReplayReason, "not_allowed_to_watch",
+        "replay authorization denial is explicit")
     remotes.WatchHouse:fireServer(outsider, "house-one")
     feedback = lastDelivery(remotes.RequestResult, outsider)
     expectEqual(feedback.arguments[2], false,
@@ -242,6 +263,8 @@ local function run()
     update = lastDelivery(remotes.SessionUpdate, player2)
     expectEqual(update.arguments[2].input.revision, snapshot.revision,
         "input event revision matches the broadcast snapshot revision")
+    expectEqual(type(update.arguments[2].input.serverTime), "number",
+        "broadcast input event carries shared server time")
 
     -- Losing proximity while holding a button must broadcast a neutralized
     -- snapshot, otherwise every local Machine can keep that button stuck.
