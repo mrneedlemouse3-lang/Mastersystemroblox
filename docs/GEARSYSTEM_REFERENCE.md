@@ -238,3 +238,31 @@ Os registros MEMPTR/WZ têm regras específicas: INI/IND deixam WZ em BC origina
 `Z80ALUTests.lua` percorre os 256 valores e ambos os estados de carry para cada operação de rotate/shift CB, todos os bits BIT e helpers RES/SET. `Z80CPUTests.lua` percorre os 256 opcodes CB e verifica valores, flags, PC, R e ciclos, e inclui casos para ADC/SBC HL, cargas de pares, NEG, RETN, I/R, RRD/RLD, LDIR/LDD, CPIR, INI/INIR/IND e OUTI/OUTD/OTIR. Os testes são escritos, mas ainda não executados num runtime Luau/Roblox Studio nesta sessão.
 
 Prefixos DD/FD, os opcodes ED restantes e operações M-cycle ainda são lacunas críticas para compatibilidade com jogos reais. A presença de todos os códigos CB no decoder não significa validação integral de timing, MEMPTR ou comportamento de todos os clones Z80.
+## CPU Z80 — indexação DD/FD (IX/IY)
+
+Referências de hardware consultadas:
+- [Zilog Z80 CPU User Manual, UM008011-0816](https://www.zilog.com/docs/z80/um0080.pdf): descrição oficial das instruções de IX/IY, index addressing, cargas para `(IX+d)/(IY+d)`, pilha, `EX (SP),IX/IY`, `JP (IX/IY)`, instruções DDCB/FDCB e tabelas de M-cycles/T-states. O manual indica 14 T para `LD IX,nn`, 19 T para `LD (IY+d),r`, 20 T para `BIT b,(IX+d)` e 23 T para `RLC (IX+d)`.
+- [Zilog Z80 CPU User Manual — página de `LD IX,nn`](https://www.zilog.com/docs/z80/z80cpu_um.pdf#page=121): formato DD 21 nn e 14 T-states.
+- [Zilog Z80 CPU User Manual — página de `EX (SP),IX`](https://www.zilog.com/docs/z80/um0080.pdf#page=142): troca com pilha e 23 T-states.
+- [The Undocumented Z80 Documented](https://datasheets.chipdb.org/Zilog/Z80/z80-documented-0.90.pdf): descreve o efeito geral de DD/FD sobre HL/H/L, exceções para `EX DE,HL`/`EXX`, e as formas não documentadas IXH/IXL/IYH/IYL e cópias de resultado das instruções DDCB/FDCB.
+
+### Implementação atual em Luau
+
+`Z80CPU.lua` agora decodifica uma primeira fatia dos prefixos DD e FD:
+- `LD IX/IY,nn`; `INC/DEC IX/IY`; `ADD IX/IY,BC/DE/IX|IY/SP`.
+- `LD (nn),IX/IY` e `LD IX/IY,(nn)`.
+- `IXH`, `IXL`, `IYH` e `IYL` em operações de registrador de 8 bits, incluindo LD, INC/DEC e ALU.
+- `LD r,(IX+d)/(IY+d)`, `LD (IX+d)/(IY+d),r`, `LD (IX+d)/(IY+d),n`, ALU com memória indexada e INC/DEC de memória indexada.
+- `PUSH/POP IX/IY`, `EX (SP),IX/IY`, `JP (IX/IY)` e `LD SP,IX/IY`.
+- `DDCB/FDCB` com RLC/RRC/RL/RR/SLA/SRA/SLL/SRL, BIT, RES e SET em `(IX+d)/(IY+d)`. O resultado de operações modificadoras também é copiado para o registrador indicado nos três bits baixos; esta forma com cópia de registrador é uma extensão não documentada do Z80 NMOS.
+- Prefixos DD/FD repetidos usam o último índice. Prefixo DD/FD antes de ED é ignorado para a decodificação ED, mas acrescenta seu M1 aos ciclos. `EX DE,HL`, `EXX` e opcodes que não usam HL seguem a operação sem indexação, com custo adicional do prefixo.
+
+Os deslocamentos são inteiros de 8 bits com sinal, e o byte de deslocamento precede o imediato em `LD (IX+d),n`. Quando uma instrução usa `(IX+d)/(IY+d)` em um dos operandos e H/L no outro, H/L comuns são usados; IXH/IXL ou IYH/IYL só substituem H/L nas formas de registrador sem memória indexada. O decoder atual agrupa o acesso no T-state agregado, sem modelar o M-cycle interno que calcula o endereço efetivo.
+
+### Cobertura de teste e limites
+
+`Z80CPUTests.lua` adiciona casos para LD IX/IY,nn, INC/DEC de pares e bytes altos/baixos, ADD IX/IY,rr, cargas absolutas, deslocamentos positivos e negativos, LD indexado com imediato, operações ALU/memória, regras H/L quando `(IX+d)` participa, PUSH/POP, EX (SP),IX, LD SP,IY, DDCB/FDCB, cópia opcional para registrador, prefixos repetidos e DD ignorado antes de ED/opcodes base. O teste de falha explícita foi transferido para um opcode ED de fato não implementado, já que DD/FD deixou de ser totalmente ausente.
+
+Esta ainda não é uma implementação completa dos prefixos DD/FD. Algumas instruções e aliases, detalhes de MEMPTR/WZ, flags e diferenças de silício ainda exigem diagnóstico. Os códigos DDCB/FDCB com cópia adicional de registrador e o comportamento IXH/IXL devem ser comparados com o perfil NMOS pretendido; não se deve generalizar automaticamente para todos os clones Z80. Os tempos codificados para as instruções indexadas são somas agregadas de T-states, não fases de barramento em M-cycle.
+
+Os testes foram escritos e revisados estaticamente, mas ainda não executados: esta sessão não possui runtime Luau ou Roblox Studio disponível. A validação seguinte deve usar uma suite independente de opcodes Z80, incluindo flags, ciclos, MEMPTR, prefixos repetidos e wrap de endereço, antes de qualquer afirmação de compatibilidade com jogos reais.
