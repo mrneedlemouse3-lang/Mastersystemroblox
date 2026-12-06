@@ -36,6 +36,14 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 - Z80ALU.lua implementa operações aritméticas e lógicas puras de 8 bits e devolve as flags ao processador.
 - Z80CPU.lua conecta os módulos anteriores em um executor incremental; aceita um I/O bus opcional para instruções de entrada/saída.
 
+## VDP: interface CPU implementada
+
+`VDP.lua` fornece a primeira camada de hardware gráfico, sem ainda desenhar pixels. Mantém 16 KiB de VRAM dedicada, 32 bytes de CRAM, onze registradores e o endereço/código de acesso do VDP. A CPU acessa o dispositivo pelo `IOPortBus` nas portas $BE (dados) e $BF (controle/status).
+
+O comando de controle é composto por dois bytes. O modo 00 prepara uma leitura de VRAM com prefetch e incremento do endereço; o modo 01 seleciona escrita de VRAM; o modo 10 escreve um dos registradores R0-R10 e também forma o endereço interno; o modo 11 seleciona escrita de CRAM. O acesso de dados limpa a sequência pendente de controle. Leituras da porta de dados usam o read-ahead buffer; escritas de dados atualizam VRAM e o buffer, exceto quando o modo CRAM está selecionado.
+
+O status expõe frame/VBlank pending, sprite overflow e sprite collision; leitura limpa os flags. A linha de interrupção de frame é afirmada quando o pending flag está setado e R1.IE0 está habilitado. O chamador do VDP deve produzir o evento por temporização; a integração automática de scanline/VBlank, o contador de linha, o IRQ por linha, o acesso com wait states e o renderizador Mode 4 ainda estão pendentes.
+
 ## Mapa inicial de portas I/O do Master System
 
 O I/O bus permite mapear dispositivos por endereço de 8 bits, mantendo o endereço Z80 completo disponível ao handler. A tabela abaixo é a referência inicial para os drivers; ainda não representa dispositivos implementados.
@@ -73,7 +81,7 @@ A estrutura do estado do processador, as máscaras de flags e as tabelas de cicl
 
 ## Limitações explícitas
 
-Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, drivers concretos nas portas I/O, BIOS, VDP, áudio e regras específicas de placas ainda não estão implementados. A CPU oferece uma API de pedido de INT/NMI, mas o VDP ainda não gera interrupções; a integração dos dispositivos e dos sinais de vídeo permanece pendente. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
+Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, drivers concretos para PSG/controles, BIOS, renderizador e temporização do VDP, áudio e regras específicas de placas ainda não estão implementados. O VDP já possui memória, registradores e acesso por portas, sem gerar pixels ou interrupções automaticamente. A CPU oferece uma API de pedido de INT/NMI, mas o VDP ainda não gera interrupções; a integração dos dispositivos e dos sinais de vídeo permanece pendente. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
 
 ## Regras de engenharia
 
