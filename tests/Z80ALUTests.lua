@@ -8,8 +8,8 @@ local F = ALU.Flags
 
 local function expectEqual(actual, expected, label)
     assert(actual == expected, string.format(
-        "%s: expected 0x%02X, got 0x%02X",
-        label, expected, actual
+        "%s: expected %s, got %s",
+        label, tostring(expected), tostring(actual)
     ))
 end
 
@@ -155,7 +155,7 @@ local function run()
 
     result, flags = ALU.or8(0x10, 0x08)
     expectEqual(result, 0x18, "OR result")
-    expectEqual(flags, bit32.bor(F.X, F.H == 0 and 0 or 0), "OR placeholder")
+    expectEqual(flags, bit32.bor(F.X, F.PV), "OR flags")
     return true
 end
 
