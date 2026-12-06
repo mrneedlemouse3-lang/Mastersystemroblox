@@ -191,16 +191,28 @@ local function run()
         writeVRAM(ports, 0x3840, mapRow1)
 
         writeRegister(ports, 9, 8)
+        vdp:beginFrame()
         local scrolled, unmaskedPriority = vdp:renderBackgroundLine(0)
         expectEqual(scrolled[1], 2, "vertical scroll selects next tile row")
         expectEqual(unmaskedPriority[1], false, "vertical scroll priority default")
 
+        writeRegister(ports, 9, 0)
+        local scrollStillLatched = vdp:renderBackgroundLine(0)
+        expectEqual(scrollStillLatched[1], 2,
+            "R9 updates do not change vertical scroll during active frame")
+        vdp:beginFrame()
+        local nextFrame = vdp:renderBackgroundLine(0)
+        expectEqual(nextFrame[1], 1, "new vertical scroll takes effect next frame")
+
+        writeRegister(ports, 9, 8)
+        vdp:beginFrame()
         writeRegister(ports, 0, 0x84) -- Mode 4 + vertical scroll lock right 8 columns.
         local locked = vdp:renderBackgroundLine(0)
         expectEqual(locked[1], 2, "vertical scroll remains active on left side")
         expectEqual(locked[193], 1, "rightmost eight columns ignore vertical scroll")
 
         writeRegister(ports, 9, 0)
+        vdp:beginFrame()
         writeRegister(ports, 0, 0x44) -- Mode 4 + horizontal scroll lock top two rows.
         writeRegister(ports, 8, 7)
         local topLine = vdp:renderBackgroundLine(0)
