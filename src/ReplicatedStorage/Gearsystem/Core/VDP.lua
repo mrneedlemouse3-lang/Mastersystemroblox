@@ -57,6 +57,7 @@ function VDP:reset()
     self.frameInterruptPending = false
     self.frameVerticalScroll = 0
     self.spriteOverflow = false
+    self.spriteOverflowIndex = nil
     self.spriteCollision = false
 end
 
@@ -136,6 +137,7 @@ function VDP:readStatus()
 
     self.frameInterruptPending = false
     self.spriteOverflow = false
+    self.spriteOverflowIndex = nil
     self.spriteCollision = false
     self.controlLatch = nil
     return status
@@ -162,8 +164,11 @@ function VDP:syncCPUInterrupt(cpu)
     cpu:setInterruptLine(self:isInterruptLineAsserted(), 0xFF)
 end
 
-function VDP:setSpriteOverflow()
+function VDP:setSpriteOverflow(spriteIndex)
     self.spriteOverflow = true
+    if self.spriteOverflowIndex == nil and spriteIndex ~= nil then
+        self.spriteOverflowIndex = assertIntegerInRange(spriteIndex, 0, 63, "Overflow sprite index")
+    end
 end
 
 function VDP:setSpriteCollision(collision)
@@ -372,6 +377,169 @@ function VDP:renderBackgroundFrame()
     return framePixels, framePriority
 end
 
+local SPRITE_COUNT = 64
+local SPRITE_LIMIT_PER_LINE = 8
+local SPRITE_Y_TERMINATOR = 0xD0
+local SPRITE_ATTRIBUTE_X_TABLE_OFFSET = 0x80
+
+function VDP:getSpriteAttributeTableBaseAddress()
+    return bit32.band(self.registers[6], 0x7E) * 0x80
+end
+
+function VDP:_getSpritePatternBaseAddress()
+    return bit32.band(self.registers[7], 0x04) ~= 0 and 0x2000 or 0
+end
+
+local function spriteTopFromY(rawY)
+    local top = rawY + 1
+    if top >= 0xF0 then
+        top = top - 0x100
+    end
+    return top
+end
+
+local function decodeSpritePatternRow(vram, patternAddress)
+    local plane0 = vram[patternAddress + 1]
+    local plane1 = vram[patternAddress + 2]
+    local plane2 = vram[patternAddress + 3]
+    local plane3 = vram[patternAddress + 4]
+    local colors = {}
+
+    for x = 0, 7 do
+        local bitIndex = 7 - x
+        colors[x + 1] = getBit(plane0, bitIndex)
+            + getBit(plane1, bitIndex) * 2
+            + getBit(plane2, bitIndex) * 4
+            + getBit(plane3, bitIndex) * 8
+    end
+
+    return colors
+end
+
+-- Returns sprite palette indices for one scanline. Index 0 means transparent;
+-- opaque sprite colors map to CRAM indices 17-31. Earlier SAT entries have
+-- higher drawing priority. The returned metadata describes line evaluation.
+function VDP:renderSpriteLine(scanline)
+    assertIntegerInRange(scanline, 0, SCREEN_HEIGHT - 1, "Sprite scanline")
+    local spritePixels = filledLine(0)
+    if not self:isMode4Enabled() or not self:isDisplayEnabled() then
+        return spritePixels, {
+            selectedSpriteCount = 0,
+            overflow = false,
+            overflowIndex = nil,
+            collision = false,
+        }
+    end
+
+    local register0 = self.registers[1]
+    local register1 = self.registers[2]
+    local spriteHeight = bit32.band(register1, 0x02) ~= 0 and 16 or 8
+    local magnification = bit32.band(register1, 0x01) ~= 0 and 2 or 1
+    local displayedHeight = spriteHeight * magnification
+    local spriteShift = bit32.band(register0, 0x08) ~= 0 and 8 or 0
+    local tableBase = self:getSpriteAttributeTableBaseAddress()
+    local patternBase = self:_getSpritePatternBaseAddress()
+
+    local selected = {}
+    local overflowIndex = nil
+    for spriteIndex = 0, SPRITE_COUNT - 1 do
+        local rawY = self.vram[(tableBase + spriteIndex) % VRAM_SIZE + 1]
+        if rawY == SPRITE_Y_TERMINATOR then
+            break
+        end
+
+        local top = spriteTopFromY(rawY)
+        local spriteLine = scanline - top
+        if spriteLine >= 0 and spriteLine < displayedHeight then
+            if #selected == SPRITE_LIMIT_PER_LINE then
+                overflowIndex = spriteIndex
+                self:setSpriteOverflow(spriteIndex)
+                break
+            end
+
+            local attributeAddress = tableBase + SPRITE_ATTRIBUTE_X_TABLE_OFFSET
+                + spriteIndex * 2
+            local x = self.vram[(attributeAddress % VRAM_SIZE) + 1] - spriteShift
+            local pattern = self.vram[((attributeAddress + 1) % VRAM_SIZE) + 1]
+            table.insert(selected, {
+                x = x,
+                pattern = pattern,
+                spriteLine = math.floor(spriteLine / magnification),
+            })
+        end
+    end
+
+    local occupied = filledLine(false)
+    local collision = false
+    -- Draw from the highest index toward zero; earlier SAT entries overwrite
+    -- later ones and therefore retain the highest visible sprite priority.
+    for selectedIndex = #selected, 1, -1 do
+        local sprite = selected[selectedIndex]
+        local tileIndex = sprite.pattern
+        local lineInSprite = sprite.spriteLine
+        if spriteHeight == 16 then
+            tileIndex = bit32.band(tileIndex, 0xFE) + math.floor(lineInSprite / 8)
+            lineInSprite = lineInSprite % 8
+        end
+
+        local patternAddress = patternBase + tileIndex * TILE_BYTES + lineInSprite * 4
+        local colors = decodeSpritePatternRow(self.vram, patternAddress)
+        for sourceX = 0, 7 do
+            local color = colors[sourceX + 1]
+            if color ~= 0 then
+                local destinationX = sprite.x + sourceX * magnification
+                for repeatX = 0, magnification - 1 do
+                    local screenX = destinationX + repeatX
+                    if screenX >= 0 and screenX < SCREEN_WIDTH then
+                        local index = screenX + 1
+                        if occupied[index] then
+                            collision = true
+                        else
+                            occupied[index] = true
+                        end
+                        spritePixels[index] = 16 + color
+                    end
+                end
+            end
+        end
+    end
+
+    if collision then
+        self:setSpriteCollision(true)
+    end
+
+    return spritePixels, {
+        selectedSpriteCount = #selected,
+        overflow = overflowIndex ~= nil,
+        overflowIndex = overflowIndex,
+        collision = collision,
+    }
+end
+
+-- Renders background and sprites into one Mode 4 palette-index frame.
+-- Background-priority pixels cover sprites; transparent sprite pixels reveal
+-- the background. Timing/scanline side effects are still driven externally.
+function VDP:renderFrame()
+    local background, backgroundPriority = self:renderBackgroundFrame()
+    local frame = table.create and table.create(SCREEN_HEIGHT) or {}
+
+    for scanline = 0, SCREEN_HEIGHT - 1 do
+        local spritePixels = self:renderSpriteLine(scanline)
+        local composedLine = table.create and table.create(SCREEN_WIDTH) or {}
+        for x = 1, SCREEN_WIDTH do
+            local spritePixel = spritePixels[x]
+            if spritePixel ~= 0 and not backgroundPriority[scanline + 1][x] then
+                composedLine[x] = spritePixel
+            else
+                composedLine[x] = background[scanline + 1][x]
+            end
+        end
+        frame[scanline + 1] = composedLine
+    end
+
+    return frame, backgroundPriority
+end
+
 -- Returns expanded 8-bit RGB channels for one of the 32 CRAM palette entries.
 function VDP:getPaletteRGB(paletteIndex)
     assertIntegerInRange(paletteIndex, 0, CRAM_SIZE - 1, "Palette index")
@@ -391,6 +559,7 @@ function VDP:getSnapshot()
         frameInterruptPending = self.frameInterruptPending,
         interruptLineAsserted = self:isInterruptLineAsserted(),
         spriteOverflow = self.spriteOverflow,
+        spriteOverflowIndex = self.spriteOverflowIndex,
         spriteCollision = self.spriteCollision,
     }
 end
