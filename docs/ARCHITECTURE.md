@@ -35,8 +35,8 @@ A máquina recebe ROM como vetor de bytes e aceita perfil de região (NTSC/PAL) 
 O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 
 - Memory.lua implementa a RAM de trabalho e seu espelhamento.
-- SegaMapper.lua implementa seleção de bancos ROM de 16 KiB.
-- Bus.lua encaminha leituras para cartucho ou RAM e encaminha escritas do cartucho; na faixa de RAM, também grava no espelho de memória. Consulta MemoryControl para aplicar o gating de cartucho (bit 6) e RAM interna (bit 4).
+- SegaMapper.lua implementa seleção de bancos ROM de 16 KiB e SRAM opcional de cartucho em janelas do slot 2 e C000-FFFF.
+- Bus.lua encaminha leituras/escritas para ROM, SRAM de cartucho sobreposta ou RAM interna. SRAM ativa tem precedência no endereço mapeado e impede a escrita dupla na RAM interna. Consulta MemoryControl para aplicar o gating de cartucho (bit 6) e RAM interna (bit 4).
 - MemoryControl.lua implementa os enables ativos-baixos de $3E, espelhados nas portas pares $00-$3E; o bit 2 controla o acesso ao chip de controles.
 - IOPortBus.lua implementa o espaço independente de I/O Z80 de 16 bits, com dispatch pelos oito bits inferiores, handlers de dispositivos e valor open-bus configurável.
 - Z80Registers.lua mantém os pares primários e alternativos, indexadores, contador R e flip-flops/modo de interrupção.
@@ -51,6 +51,16 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 Os writes do registrador são decodificados nos endereços pares de I/O `$00-$3E`, com `$3E` como endereço convencional. O bit 6 bloqueia leituras/escritas no mapper/cartucho; o bit 4 bloqueia acesso à RAM de sistema em `$C000-$FFFF`; o bit 2 faz as portas de controle `$DC/$DD` retornarem linhas inativas e ignora os writes em `$3F`. VDP e PSG continuam disponíveis em seus endereços próprios, pois são dispositivos independentes. Writes em `$FFFC-$FFFF` ainda chegam ao espelho de RAM quando a RAM está habilitada; com o cartucho desabilitado, não chegam aos registradores do mapper.
 
 BIOS, card slot e expansão não possuem dispositivos montados nesta versão. A RAM de cartucho/overlays definidos por `$FFFC` também segue pendente; portanto, habilitar bits de slots sem dispositivo ainda produz open-bus. O valor `$AB` pode ser substituído por `Machine.new(romBytes, {memoryControlValue = ...})` e `reset()` restaura o perfil selecionado.
+
+## SRAM opcional do cartucho Sega
+
+`SegaMapper.new(romBytes, {cartridgeRAMSize = 0, cartridgeRAMFillValue = 0})` aceita tamanhos 0, 8 KiB, 16 KiB ou 32 KiB; zero mantém o comportamento ROM-only. `$FFFC` bit 3 mapeia SRAM em `$8000-$BFFF`; bit 2 seleciona a metade de 16 KiB (apenas para 32 KiB) nessa janela; bit 4 mapeia a primeira janela de SRAM em `$C000-$FFFF`. Com 8 KiB, os dados são repetidos para preencher a janela de 16 KiB. O bit 2 não troca a metade usada no overlay C000; esse caminho usa o primeiro segmento de 16 KiB.
+
+Quando o bit 4 do mapper expõe SRAM em `$C000-$FFFF`, a RAM interna deve ser desabilitada pelo bit 4 do registrador de I/O `$3E` para evitar contenção de barramento. O valor usual do MemoryControl para este caso é `$BB` (cartucho e controles ligados, RAM interna desligada). O Bus consulta primeiro o mapper e usa a SRAM quando ativa; se a SRAM não responde, encaminha para a RAM interna apenas quando ela estiver habilitada.
+
+A SRAM sobrevive ao `SegaMapper:reset()` e ao `Machine:reset()` da instância, mas ainda não é persistida entre sessões Roblox. O projeto não detecta automaticamente o tamanho da SRAM pela ROM/header; o carregador futuro deve identificar a capacidade licenciada/descrita pelo cartucho e fornecer as opções ao construtor.
+
+Bits `$FFFC` 7 (ROM-write enable) e 1–0 (bank shift de revisões específicas) permanecem pendentes. Mappers Codemasters e outros não-Sega também não estão implementados.
 ## VDP: interface CPU, renderização e sprites Mode 4
 
 `VDP.lua` fornece a interface CPU/VDP pelas portas $BE (dados) e $BF (controle/status), com 16 KiB VRAM, 32 bytes CRAM e registradores R0-R10. A escrita de controle em dois bytes seleciona leitura/escrita de VRAM, escrita de registrador ou escrita de CRAM. O caminho de dados implementa prefetch/read-ahead, incremento de endereço e escrita de VRAM/CRAM.
