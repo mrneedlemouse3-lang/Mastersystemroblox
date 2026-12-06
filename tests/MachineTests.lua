@@ -55,6 +55,17 @@ local function run()
             "machine does not claim checksum was validated")
         expectEqual(machine.mapper.romSize, 0x4000,
             "machine keeps mapper ROM at full supplied length")
+
+        local snapshot = machine:getSnapshot()
+        snapshot.cartridge.reservedBytes[1] = 0xFF
+        snapshot.cartridge.productCodeBytes[1] = 0xFF
+        snapshot.cartridge.warnings[1] = "external mutation"
+        expectEqual(machine.cartridge.reservedBytes[1], 0x00,
+            "cartridge snapshot reserved bytes are defensive copies")
+        expectEqual(machine.cartridge.productCodeBytes[1], 0x26,
+            "cartridge snapshot product bytes are defensive copies")
+        assert(machine.cartridge.warnings[1] ~= "external mutation",
+            "cartridge snapshot warnings are defensive copies")
     end
 
     -- One Machine owns and wires the CPU, memory, Sega mapper, I/O bus and VDP.
