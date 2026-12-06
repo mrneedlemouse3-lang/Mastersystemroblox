@@ -62,6 +62,7 @@ local function newFixture(options)
         totalTStates = 0,
         frameCount = 0,
         audioSamples = { 11, 22 },
+        audioDrainCount = 0,
         shouldFail = options.shouldFail == true,
     }
     machine.frameTStates = vdp:getTStatesPerScanline()
@@ -82,6 +83,7 @@ local function newFixture(options)
         return { frame = self.frameCount }
     end
     function machine:drainAudioSamples(maxSamples)
+        self.audioDrainCount = self.audioDrainCount + 1
         local samples = {}
         local count = math.min(maxSamples or #self.audioSamples, #self.audioSamples)
         for index = 1, count do
@@ -143,7 +145,10 @@ local function run()
     expectEqual(runner:advance(0.1), true, "second clock slice advances")
     expectEqual(#fixture.surface.frames, 2, "completed frame is presented")
     expectEqual(fixture.surface.frames[2].frame, 1, "new frame index")
-    expectEqual(#deliveredAudio, 2, "audio is drained once per clock slice")
+    expectEqual(fixture.machine.audioDrainCount, 2,
+        "audio buffer is drained once per clock slice")
+    expectEqual(#deliveredAudio, 1,
+        "audio callback only receives non-empty batches")
     expectEqual(#deliveredAudio[1], 2, "audio samples are delivered")
     expectEqual(runner:getSnapshot().accumulatedTStates, -1,
         "instruction overshoot is retained as cycle debt")
