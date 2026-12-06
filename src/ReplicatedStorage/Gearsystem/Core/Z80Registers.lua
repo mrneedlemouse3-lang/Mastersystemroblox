@@ -149,10 +149,6 @@ function Z80Registers:get8(name)
     local definition = BYTE_MAP[name]
     assert(definition ~= nil, "Unknown 8-bit register: " .. name)
 
-    if name == "F" then
-        self.flagWriteCount = self.flagWriteCount + 1
-    end
-
     local pairValue = self[definition.pair]
     if definition.high then
         return math.floor(pairValue / 0x100)
@@ -171,6 +167,10 @@ function Z80Registers:set8(name, value)
 
     local definition = BYTE_MAP[name]
     assert(definition ~= nil, "Unknown 8-bit register: " .. name)
+
+    if name == "F" then
+        self.flagWriteCount = self.flagWriteCount + 1
+    end
 
     local pairValue = self[definition.pair]
     if definition.high then
