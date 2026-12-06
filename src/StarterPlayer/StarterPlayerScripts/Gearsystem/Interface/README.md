@@ -184,3 +184,26 @@ O adaptador recebe um AudioStreamWriter mono já criado e ligado a um destino po
     })
 
 **Limite crítico de plataforma:** a documentação atual marca AudioStreamWriter como disponível somente no Roblox Studio e indisponível em Team Create. Portanto este adaptador é um caminho de validação/prototipagem no Studio, não a solução de áudio de uma experiência publicada. Não substitua este limite por AudioPlayer/Sound com um asset estático: isso não fornece entrada de PCM em tempo real. A integração de áudio para produção permanece bloqueada até existir uma API de síntese PCM suportada no runtime publicado ou outra estratégia licenciada e de baixa latência. Fonte: https://create.roblox.com/docs/reference/engine/classes/AudioStreamWriter.
+
+
+## HouseSessionRuntime.lua
+
+HouseSessionRuntime conecta SessionInputClientBridge, EmulationRunner e SessionInputTimelineReplayer para uma única casa. O bootstrap da experiência deve construir uma Machine com a ROM e opções licenciadas corretas, compartilhar essa mesma instância entre runner e replayer e injetar os serviços reais:
+
+    local runtime = HouseSessionRuntime.new({
+        bridge = bridge,
+        runner = runner,
+        replayer = replayer,
+        heartbeatSignal = game:GetService("RunService").Heartbeat,
+        spawn = task.spawn,
+        getServerTimeNow = function()
+            return workspace:GetServerTimeNow()
+        end,
+        maxInstructionsPerHeartbeat = 1500,
+        refreshIntervalSeconds = 2,
+    })
+    assert(runtime:start())
+
+No primeiro SessionUpdate, o runtime interrompe o runner, suspende a aplicação de updates ao router/sender e solicita GetReplaySnapshot em uma tarefa assíncrona. A Machine é reconstruída desde o primeiro checkpoint e avançada em lotes limitados no Heartbeat. Se a reconstrução consumir tempo suficiente, uma consulta subsequente estende o prefixo já reproduzido sem resetar a Machine. Somente após alcançar o snapshot mais recente o bridge drena os updates pendentes e o runner volta a executar. Uma timeline truncada, inválida ou não autorizada deixa o runner parado; o runtime não inicia uma máquina vazia para um espectador tardio.
+
+O módulo trata session_ended, desconecta Heartbeat e bridge em stop(), invalida requisições assíncronas antigas e expõe fase/contadores em getSnapshot(). stop() não destrói a Machine, superfície ou bridge; o chamador mantém ownership dos componentes injetados. O callback getServerTimeNow deve usar o relógio compartilhado Workspace:GetServerTimeNow no cliente. A reconstrução ainda executa instruções inteiras, não savestates nem M-cycles; o orçamento de instruções e o refresh de 2 s são parâmetros de desempenho/latência, não garantias de sincronização exata. O runtime não cria casas, TVs/telões, remotes, catálogo de jogos nem carregador de ROM. Testes automatizados usam doubles; execução real deve ser validada no Roblox Studio.

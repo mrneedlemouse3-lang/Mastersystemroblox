@@ -41,6 +41,7 @@ TEST_MODULES = (
     "SessionInputBindingsTests",
     "SessionInputClientBridgeTests",
     "SessionInputTimelineReplayerTests",
+    "HouseSessionRuntimeTests",
     "StudioAudioStreamWriterAdapterTests",
     "Z80CPUTests",
 )

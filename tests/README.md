@@ -19,7 +19,7 @@ Com o projeto sincronizado pelo Rojo e aberto no Roblox Studio, execute no Comma
     assert(tests.run())
     print("Gearsystem Core, World and SessionService tests passed")
 
-O executor chama CartridgeHeaderTests, MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryControlTests, ControllerPortsTests, PSGTests, VDPTests, MachineTests, Z80ALUTests, Z80RegistersTests, WorldSessionTests, WorldSessionServiceTests, FrameSurfaceTests, EmulationRunnerTests, SessionInputRouterTests, SessionInputSenderTests, SessionInputBindingsTests, StudioAudioStreamWriterAdapterTests e Z80CPUTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
+O executor chama CartridgeHeaderTests, MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryControlTests, ControllerPortsTests, PSGTests, VDPTests, MachineTests, Z80ALUTests, Z80RegistersTests, WorldSessionTests, WorldSessionServiceTests, FrameSurfaceTests, EmulationRunnerTests, SessionInputRouterTests, SessionInputSenderTests, SessionInputBindingsTests, SessionInputClientBridgeTests, SessionInputTimelineReplayerTests, HouseSessionRuntimeTests, StudioAudioStreamWriterAdapterTests e Z80CPUTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
 
 ## Como executar no Luau CLI
 
@@ -27,7 +27,7 @@ Com o interpretador Luau construído a partir da mesma release fixada pela CI:
 
     python3 tests/run_luau_cli_tests.py .tools/luau-build/luau
 
-O script copia src/ e tests/ para uma pasta temporária, traduz somente as expressões de importação de ModuleScripts Roblox para caminhos relativos aceitos pelo Luau CLI e executa as mesmas funções run() das 23 suítes determinísticas. A árvore original do projeto não é modificada. O harness não simula serviços ou APIs da Engine Roblox; ele valida a lógica determinística do Core fora do Studio.
+O script copia src/ e tests/ para uma pasta temporária, traduz somente as expressões de importação de ModuleScripts Roblox para caminhos relativos aceitos pelo Luau CLI e executa as mesmas funções run() das 24 suítes determinísticas. A árvore original do projeto não é modificada. O harness não simula serviços ou APIs da Engine Roblox; ele valida a lógica determinística do Core fora do Studio.
 
 ## Cobertura atual
 
@@ -64,4 +64,4 @@ O renderizador VDP produz fundo e sprites Mode 4 no modelo lógico de 192 linhas
 
 ## Verificação automatizada
 
-O workflow .github/workflows/luau-syntax.yml compila todos os arquivos Luau do projeto com luau-compile 0.749 e executa as 23 suítes com o interpretador Luau da mesma release, usando o harness descrito acima. Isso é um teste funcional do código determinístico do Core e dos adaptadores no runtime Luau, mas não é um teste de integração da Engine Roblox: apresentação, serviços, rede, EditableImage e áudio real ainda precisam de validação no Roblox Studio.
+O workflow .github/workflows/luau-syntax.yml compila todos os arquivos Luau do projeto com luau-compile 0.749 e executa as 24 suítes com o interpretador Luau da mesma release, usando o harness descrito acima. Isso é um teste funcional do código determinístico do Core e dos adaptadores no runtime Luau, mas não é um teste de integração da Engine Roblox: apresentação, serviços, rede, EditableImage e áudio real ainda precisam de validação no Roblox Studio.
