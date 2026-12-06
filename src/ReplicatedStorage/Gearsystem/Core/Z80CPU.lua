@@ -1,0 +1,547 @@
+--[[
+    Gearsystem Core - Incremental Z80 instruction executor
+
+    This first CPU slice supports a documented subset of the unprefixed
+    Z80 instruction set. It uses the standalone register file, 8-bit ALU
+    and the memory bus. Each step executes one complete instruction and
+    returns its aggregate documented T-state count.
+
+    Not implemented here: CB/ED/DD/FD prefixes, 16-bit ADC/SBC, DAA,
+    block instructions, I/O instructions, interrupt acknowledge/vectoring,
+    memory wait states, per-machine-cycle bus callbacks or Q-latch behavior.
+    Unsupported opcodes fail loudly instead of silently acting as NOP.
+]]
+local Z80CPU = {}
+Z80CPU.__index = Z80CPU
+
+local Z80Registers = require(script.Parent:WaitForChild("Z80Registers"))
+local Z80ALU = require(script.Parent:WaitForChild("Z80ALU"))
+
+local FLAG = Z80ALU.Flags
+local BYTE_REGISTERS = { "B", "C", "D", "E", "H", "L", false, "A" }
+local PAIR_REGISTERS = { "BC", "DE", "HL", "SP" }
+local STACK_PAIRS = { "BC", "DE", "HL", "AF" }
+local CONDITION_CODES = {
+    function(f) return bit32.band(f, FLAG.Z) == 0 end, -- NZ
+    function(f) return bit32.band(f, FLAG.Z) ~= 0 end, -- Z
+    function(f) return bit32.band(f, FLAG.C) == 0 end, -- NC
+    function(f) return bit32.band(f, FLAG.C) ~= 0 end, -- C
+    function(f) return bit32.band(f, FLAG.PV) == 0 end, -- PO
+    function(f) return bit32.band(f, FLAG.PV) ~= 0 end, -- PE
+    function(f) return bit32.band(f, FLAG.S) == 0 end, -- P
+    function(f) return bit32.band(f, FLAG.S) ~= 0 end, -- M
+}
+
+local function wrap8(value)
+    return value % 0x100
+end
+
+local function wrap16(value)
+    return value % 0x10000
+end
+
+local function hasFlag(flags, flag)
+    return bit32.band(flags, flag) ~= 0
+end
+
+local function setFlag(flags, flag, enabled)
+    if enabled then
+        return bit32.bor(flags, flag)
+    end
+    return bit32.band(flags, bit32.bnot(flag))
+end
+
+local function unsupported(opcode, address)
+    error(string.format(
+        "Unsupported Z80 opcode 0x%02X at address 0x%04X",
+        opcode,
+        address
+    ), 2)
+end
+
+function Z80CPU.new(bus, initialState)
+    assert(type(bus) == "table", "Z80 CPU requires a memory bus")
+    assert(type(bus.read) == "function", "Bus must implement read(address)")
+    assert(type(bus.write) == "function", "Bus must implement write(address, value)")
+
+    local self = setmetatable({}, Z80CPU)
+    self.bus = bus
+    self.registers = Z80Registers.new(initialState)
+    self.halted = false
+    self.totalTStates = 0
+    return self
+end
+
+function Z80CPU:reset(initialState)
+    self.registers:reset(initialState)
+    self.halted = false
+    self.totalTStates = 0
+end
+
+function Z80CPU:getRegisters()
+    return self.registers
+end
+
+function Z80CPU:getTotalTStates()
+    return self.totalTStates
+end
+
+function Z80CPU:isHalted()
+    return self.halted
+end
+
+function Z80CPU:_readByteRegister(code)
+    local name = BYTE_REGISTERS[code + 1]
+    if name == false then
+        return self.bus:read(self.registers:get16("HL"))
+    end
+    return self.registers:get8(name)
+end
+
+function Z80CPU:_writeByteRegister(code, value)
+    local name = BYTE_REGISTERS[code + 1]
+    if name == false then
+        self.bus:write(self.registers:get16("HL"), value)
+        return
+    end
+    self.registers:set8(name, value)
+end
+
+function Z80CPU:_fetchByte()
+    local pc = self.registers:get16("PC")
+    local value = self.bus:read(pc)
+    self.registers:set16("PC", wrap16(pc + 1))
+    return value
+end
+
+function Z80CPU:_fetchOpcode()
+    local opcodeAddress = self.registers:get16("PC")
+    local opcode = self:_fetchByte()
+    self.registers:incrementRefreshRegister()
+    return opcode, opcodeAddress
+end
+
+function Z80CPU:_fetchWord()
+    local low = self:_fetchByte()
+    local high = self:_fetchByte()
+    return (high * 0x100) + low
+end
+
+function Z80CPU:_readWord(address)
+    local low = self.bus:read(address)
+    local high = self.bus:read(wrap16(address + 1))
+    return (high * 0x100) + low
+end
+
+function Z80CPU:_writeWord(address, value)
+    self.bus:write(address, value % 0x100)
+    self.bus:write(wrap16(address + 1), math.floor(value / 0x100))
+end
+
+function Z80CPU:_pushWord(value)
+    local sp = wrap16(self.registers:get16("SP") - 1)
+    self.registers:set16("SP", sp)
+    self.bus:write(sp, math.floor(value / 0x100))
+
+    sp = wrap16(sp - 1)
+    self.registers:set16("SP", sp)
+    self.bus:write(sp, value % 0x100)
+end
+
+function Z80CPU:_popWord()
+    local sp = self.registers:get16("SP")
+    local low = self.bus:read(sp)
+    sp = wrap16(sp + 1)
+    self.registers:set16("SP", sp)
+
+    local high = self.bus:read(sp)
+    sp = wrap16(sp + 1)
+    self.registers:set16("SP", sp)
+
+    return (high * 0x100) + low
+end
+
+function Z80CPU:_condition(code)
+    local flags = self.registers:get8("F")
+    return CONDITION_CODES[code + 1](flags)
+end
+
+function Z80CPU:_applyALU(group, operand)
+    local registers = self.registers
+    local accumulator = registers:get8("A")
+    local oldFlags = registers:get8("F")
+    local result
+    local flags
+
+    if group == 0 then
+        result, flags = Z80ALU.add8(accumulator, operand, 0)
+    elseif group == 1 then
+        result, flags = Z80ALU.add8(accumulator, operand, hasFlag(oldFlags, FLAG.C) and 1 or 0)
+    elseif group == 2 then
+        result, flags = Z80ALU.sub8(accumulator, operand, 0)
+    elseif group == 3 then
+        result, flags = Z80ALU.sub8(accumulator, operand, hasFlag(oldFlags, FLAG.C) and 1 or 0)
+    elseif group == 4 then
+        result, flags = Z80ALU.and8(accumulator, operand)
+    elseif group == 5 then
+        result, flags = Z80ALU.xor8(accumulator, operand)
+    elseif group == 6 then
+        result, flags = Z80ALU.or8(accumulator, operand)
+    else
+        result, flags = Z80ALU.compare8(accumulator, operand)
+    end
+
+    registers:set8("F", flags)
+    if group ~= 7 then
+        registers:set8("A", result)
+    end
+end
+
+function Z80CPU:_addHL(operand)
+    local registers = self.registers
+    local hl = registers:get16("HL")
+    local raw = hl + operand
+    local result = wrap16(raw)
+    local oldFlags = registers:get8("F")
+    local flags = bit32.band(oldFlags, bit32.bor(FLAG.S, FLAG.Z, FLAG.PV))
+
+    if ((hl % 0x1000) + (operand % 0x1000)) >= 0x1000 then
+        flags = bit32.bor(flags, FLAG.H)
+    end
+    if raw > 0xFFFF then
+        flags = bit32.bor(flags, FLAG.C)
+    end
+
+    local high = math.floor(result / 0x100)
+    if hasFlag(high, 0x08) then flags = bit32.bor(flags, FLAG.X) end
+    if hasFlag(high, 0x20) then flags = bit32.bor(flags, FLAG.Y) end
+
+    registers:set16("HL", result)
+    registers:set8("F", flags)
+end
+
+function Z80CPU:_relativeJump(displacement)
+    if displacement >= 0x80 then
+        displacement = displacement - 0x100
+    end
+    local destination = wrap16(self.registers:get16("PC") + displacement)
+    self.registers:set16("PC", destination)
+    self.registers:set16("WZ", destination)
+end
+
+function Z80CPU:_execute(opcode, opcodeAddress)
+    local registers = self.registers
+
+    -- NOP
+    if opcode == 0x00 then
+        return 4
+    end
+
+    -- HALT (subsequent step() calls model repeated 4-T-state refresh cycles).
+    if opcode == 0x76 then
+        self.halted = true
+        return 4
+    end
+
+    -- LD r,r' (including (HL)), excluding the HALT encoding above.
+    if opcode >= 0x40 and opcode <= 0x7F then
+        local destination = math.floor(opcode / 8) % 8
+        local source = opcode % 8
+        self:_writeByteRegister(destination, self:_readByteRegister(source))
+        return (destination == 6 or source == 6) and 7 or 4
+    end
+
+    -- ALU A,r (ADD, ADC, SUB, SBC, AND, XOR, OR, CP).
+    if opcode >= 0x80 and opcode <= 0xBF then
+        local group = math.floor((opcode - 0x80) / 8)
+        local source = opcode % 8
+        self:_applyALU(group, self:_readByteRegister(source))
+        return source == 6 and 7 or 4
+    end
+
+    -- LD r,n.
+    if opcode >= 0x06 and opcode <= 0x3E and opcode % 8 == 6 then
+        local destination = math.floor(opcode / 8) % 8
+        local value = self:_fetchByte()
+        self:_writeByteRegister(destination, value)
+        return destination == 6 and 10 or 7
+    end
+
+    -- INC r.
+    if opcode >= 0x04 and opcode <= 0x3C and opcode % 8 == 4 then
+        local destination = math.floor(opcode / 8) % 8
+        local oldValue = self:_readByteRegister(destination)
+        local result, flags = Z80ALU.increment8(oldValue, registers:get8("F"))
+        self:_writeByteRegister(destination, result)
+        registers:set8("F", flags)
+        return destination == 6 and 11 or 4
+    end
+
+    -- DEC r.
+    if opcode >= 0x05 and opcode <= 0x3D and opcode % 8 == 5 then
+        local destination = math.floor(opcode / 8) % 8
+        local oldValue = self:_readByteRegister(destination)
+        local result, flags = Z80ALU.decrement8(oldValue, registers:get8("F"))
+        self:_writeByteRegister(destination, result)
+        registers:set8("F", flags)
+        return destination == 6 and 11 or 4
+    end
+
+    -- LD rr,nn.
+    if opcode <= 0x31 and opcode % 0x10 == 0x01 then
+        local pairIndex = math.floor(opcode / 0x10)
+        registers:set16(PAIR_REGISTERS[pairIndex + 1], self:_fetchWord())
+        return 10
+    end
+
+    -- INC rr / DEC rr.
+    if opcode <= 0x3B and (opcode % 0x10 == 0x03 or opcode % 0x10 == 0x0B) then
+        local pairIndex = math.floor(opcode / 0x10)
+        local pairName = PAIR_REGISTERS[pairIndex + 1]
+        local delta = opcode % 0x10 == 0x03 and 1 or -1
+        registers:set16(pairName, wrap16(registers:get16(pairName) + delta))
+        return 6
+    end
+
+    -- ADD HL,rr.
+    if opcode <= 0x39 and opcode % 0x10 == 0x09 then
+        local pairIndex = math.floor(opcode / 0x10)
+        self:_addHL(registers:get16(PAIR_REGISTERS[pairIndex + 1]))
+        return 11
+    end
+
+    -- LD (BC/DE),A and LD A,(BC/DE).
+    if opcode == 0x02 or opcode == 0x12 then
+        local address = registers:get16(opcode == 0x02 and "BC" or "DE")
+        self.bus:write(address, registers:get8("A"))
+        return 7
+    elseif opcode == 0x0A or opcode == 0x1A then
+        local address = registers:get16(opcode == 0x0A and "BC" or "DE")
+        registers:set8("A", self.bus:read(address))
+        return 7
+    end
+
+    -- LD (nn),HL / LD HL,(nn).
+    if opcode == 0x22 then
+        self:_writeWord(self:_fetchWord(), registers:get16("HL"))
+        return 16
+    elseif opcode == 0x2A then
+        local address = self:_fetchWord()
+        registers:set16("HL", self:_readWord(address))
+        return 16
+    end
+
+    -- LD (nn),A / LD A,(nn).
+    if opcode == 0x32 then
+        local address = self:_fetchWord()
+        self.bus:write(address, registers:get8("A"))
+        return 13
+    elseif opcode == 0x3A then
+        local address = self:_fetchWord()
+        registers:set8("A", self.bus:read(address))
+        return 13
+    end
+
+    -- LD (nn),SP / LD SP,(nn) is intentionally not confused with the HL forms.
+    if opcode == 0x08 then
+        registers:exchangeAF()
+        return 4
+    elseif opcode == 0xD9 then
+        registers:exchangeGeneral()
+        return 4
+    elseif opcode == 0xEB then
+        local de = registers:get16("DE")
+        registers:set16("DE", registers:get16("HL"))
+        registers:set16("HL", de)
+        return 4
+    elseif opcode == 0xF9 then
+        registers:set16("SP", registers:get16("HL"))
+        return 6
+    elseif opcode == 0xE9 then
+        local address = registers:get16("HL")
+        registers:set16("PC", address)
+        registers:set16("WZ", address)
+        return 4
+    end
+
+    -- Immediate ALU operations.
+    if opcode >= 0xC6 and opcode <= 0xFE and opcode % 8 == 6 then
+        local group = math.floor((opcode - 0xC6) / 8)
+        self:_applyALU(group, self:_fetchByte())
+        return 7
+    end
+
+    -- JP nn and JP cc,nn.
+    if opcode == 0xC3 then
+        local address = self:_fetchWord()
+        registers:set16("PC", address)
+        registers:set16("WZ", address)
+        return 10
+    elseif opcode >= 0xC2 and opcode <= 0xFA and opcode % 8 == 2 then
+        local condition = math.floor((opcode - 0xC2) / 8)
+        local address = self:_fetchWord()
+        if self:_condition(condition) then
+            registers:set16("PC", address)
+            registers:set16("WZ", address)
+        end
+        return 10
+    end
+
+    -- JR e and JR cc,e.
+    if opcode == 0x18 then
+        self:_relativeJump(self:_fetchByte())
+        return 12
+    elseif opcode == 0x20 or opcode == 0x28 or opcode == 0x30 or opcode == 0x38 then
+        local condition = math.floor((opcode - 0x20) / 8)
+        local displacement = self:_fetchByte()
+        if self:_condition(condition) then
+            self:_relativeJump(displacement)
+            return 12
+        end
+        return 7
+    end
+
+    -- DJNZ e.
+    if opcode == 0x10 then
+        local displacement = self:_fetchByte()
+        local b = wrap8(registers:get8("B") - 1)
+        registers:set8("B", b)
+        if b ~= 0 then
+            self:_relativeJump(displacement)
+            return 13
+        end
+        return 8
+    end
+
+    -- CALL nn / CALL cc,nn.
+    if opcode == 0xCD then
+        local address = self:_fetchWord()
+        self:_pushWord(registers:get16("PC"))
+        registers:set16("PC", address)
+        registers:set16("WZ", address)
+        return 17
+    elseif opcode >= 0xC4 and opcode <= 0xFC and opcode % 8 == 4 then
+        local condition = math.floor((opcode - 0xC4) / 8)
+        local address = self:_fetchWord()
+        if self:_condition(condition) then
+            self:_pushWord(registers:get16("PC"))
+            registers:set16("PC", address)
+            registers:set16("WZ", address)
+            return 17
+        end
+        return 10
+    end
+
+    -- RET / RET cc.
+    if opcode == 0xC9 then
+        local address = self:_popWord()
+        registers:set16("PC", address)
+        registers:set16("WZ", address)
+        return 10
+    elseif opcode >= 0xC0 and opcode <= 0xF8 and opcode % 8 == 0 then
+        local condition = math.floor((opcode - 0xC0) / 8)
+        if self:_condition(condition) then
+            local address = self:_popWord()
+            registers:set16("PC", address)
+            registers:set16("WZ", address)
+            return 11
+        end
+        return 5
+    end
+
+    -- PUSH qq / POP qq.
+    if opcode >= 0xC1 and opcode <= 0xF5 and opcode % 0x10 == 0x05 then
+        local pairIndex = math.floor((opcode - 0xC5) / 0x10)
+        self:_pushWord(registers:get16(STACK_PAIRS[pairIndex + 1]))
+        return 11
+    elseif opcode >= 0xC1 and opcode <= 0xF1 and opcode % 0x10 == 0x01 then
+        local pairIndex = math.floor((opcode - 0xC1) / 0x10)
+        registers:set16(STACK_PAIRS[pairIndex + 1], self:_popWord())
+        return 10
+    end
+
+    -- RST p.
+    if opcode >= 0xC7 and opcode <= 0xFF and opcode % 8 == 7 then
+        local vector = opcode - (opcode % 8)
+        self:_pushWord(registers:get16("PC"))
+        registers:set16("PC", vector)
+        registers:set16("WZ", vector)
+        return 11
+    end
+
+    -- CPL, SCF, CCF.
+    if opcode == 0x2F then
+        local value = bit32.bxor(registers:get8("A"), 0xFF)
+        registers:set8("A", value)
+        local flags = registers:get8("F")
+        flags = bit32.bor(bit32.band(flags, bit32.bor(FLAG.S, FLAG.Z, FLAG.PV, FLAG.C)), FLAG.H, FLAG.N)
+        flags = setFlag(flags, FLAG.X, hasFlag(value, FLAG.X))
+        flags = setFlag(flags, FLAG.Y, hasFlag(value, FLAG.Y))
+        registers:set8("F", flags)
+        return 4
+    elseif opcode == 0x37 then
+        local value = registers:get8("A")
+        local flags = bit32.band(registers:get8("F"), bit32.bor(FLAG.S, FLAG.Z, FLAG.PV))
+        flags = bit32.bor(flags, FLAG.C)
+        flags = setFlag(flags, FLAG.X, hasFlag(value, FLAG.X))
+        flags = setFlag(flags, FLAG.Y, hasFlag(value, FLAG.Y))
+        registers:set8("F", flags)
+        return 4
+    elseif opcode == 0x3F then
+        local value = registers:get8("A")
+        local oldFlags = registers:get8("F")
+        local oldCarry = hasFlag(oldFlags, FLAG.C)
+        local flags = bit32.band(oldFlags, bit32.bor(FLAG.S, FLAG.Z, FLAG.PV))
+        if oldCarry then
+            flags = bit32.bor(flags, FLAG.H)
+        else
+            flags = bit32.bor(flags, FLAG.C)
+        end
+        flags = setFlag(flags, FLAG.X, hasFlag(value, FLAG.X))
+        flags = setFlag(flags, FLAG.Y, hasFlag(value, FLAG.Y))
+        registers:set8("F", flags)
+        return 4
+    end
+
+    -- DI / EI. Interrupt acknowledgement and EI-delay scheduling are
+    -- added with the interrupt controller, not in this instruction slice.
+    if opcode == 0xF3 then
+        registers:setInterruptFlipFlops(false, false)
+        return 4
+    elseif opcode == 0xFB then
+        registers:setInterruptFlipFlops(true, true)
+        return 4
+    end
+
+    unsupported(opcode, opcodeAddress)
+end
+
+function Z80CPU:step()
+    if self.halted then
+        self.registers:incrementRefreshRegister()
+        self.totalTStates = self.totalTStates + 4
+        return 4
+    end
+
+    local opcode, opcodeAddress = self:_fetchOpcode()
+    local cycles = self:_execute(opcode, opcodeAddress)
+    self.totalTStates = self.totalTStates + cycles
+    return cycles
+end
+
+function Z80CPU:runFor(tStateBudget)
+    assert(
+        type(tStateBudget) == "number"
+            and tStateBudget >= 0
+            and tStateBudget % 1 == 0,
+        "T-state budget must be a non-negative integer"
+    )
+
+    local consumed = 0
+    while consumed < tStateBudget do
+        consumed = consumed + self:step()
+    end
+    return consumed
+end
+
+return Z80CPU
