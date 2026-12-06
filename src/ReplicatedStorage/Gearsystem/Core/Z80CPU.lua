@@ -518,6 +518,9 @@ end
 
 function Z80CPU:step()
     if self.halted then
+        -- The HALT M1 cycle repeatedly reads the HALT opcode address.
+        local haltAddress = wrap16(self.registers:get16("PC") - 1)
+        self.bus:read(haltAddress)
         self.registers:incrementRefreshRegister()
         self.totalTStates = self.totalTStates + 4
         return 4
