@@ -834,6 +834,14 @@ local function run()
         expectEqual(vdp:advanceTStates(228), 1,
             "complete final visible scanline")
         expectEqual(vdp:getScanline(), 192, "VBlank begins at line 192")
+        expectEqual(vdp:isFrameInterruptPending(), false,
+            "VINT is not raised at the start of line 192")
+        expectEqual(vdp:advanceTStates(201), 0,
+            "VINT remains pending until measured in-line phase")
+        expectEqual(vdp:isFrameInterruptPending(), false,
+            "VINT flag is clear immediately before event")
+        expectEqual(vdp:advanceTStates(1), 0,
+            "VINT event occurs at its modeled T-state")
         expectEqual(vdp:isFrameInterruptPending(), true, "VBlank pending is latched")
         expectEqual(vdp:isInterruptLineAsserted(), true, "R1.IE0 asserts frame IRQ")
         expectEqual(ports:read(0x00BF), 0x80, "VBlank status bit")
@@ -841,6 +849,28 @@ local function run()
             "status read acknowledges VBlank")
         expectEqual(vdp:isInterruptLineAsserted(), false,
             "status read deasserts frame IRQ")
+    end
+
+    -- HINT is asserted near HBlank, not at the beginning of the next line.
+    do
+        local vdp = VDP.new()
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+        writeRegister(ports, 0, 0x14)
+        writeRegister(ports, 10, 0)
+
+        expectEqual(vdp:advanceTStates(202), 0,
+            "HINT not pending just before the modeled HBlank phase")
+        expectEqual(vdp:isInterruptLineAsserted(), false,
+            "raster IRQ remains low before HBlank")
+        expectEqual(vdp:advanceTStates(1), 0,
+            "HINT event occurs at HBlank phase")
+        expectEqual(vdp:isInterruptLineAsserted(), true,
+            "R10 zero asserts HINT at first line HBlank")
+        expectEqual(vdp:getScanline(), 0,
+            "HINT phase precedes scanline counter increment")
+        expectEqual(vdp:getSnapshot().tStatesIntoScanline, 203,
+            "HINT phase T-state position")
     end
 
     -- R10 underflows after value+1 visible scanlines. R0.IE1 gates the raster
