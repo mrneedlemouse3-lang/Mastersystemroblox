@@ -34,6 +34,7 @@ TEST_MODULES = (
     "Z80RegistersTests",
     "WorldSessionTests",
     "WorldSessionServiceTests",
+    "FrameSurfaceTests",
     "Z80CPUTests",
 )
 
@@ -124,8 +125,20 @@ def rewrite_test_imports(path: Path) -> None:
         ),
         source,
     )
+    source = re.sub(
+        r'require\(\s*game:GetService\("StarterPlayer"\)\s*'
+        r':WaitForChild\("StarterPlayerScripts"\)\s*'
+        r':WaitForChild\("Gearsystem"\)\s*'
+        r':WaitForChild\("Interface"\)\s*'
+        r':WaitForChild\("([A-Za-z0-9_]+)"\)\s*\)',
+        lambda match: (
+            f'require("../src/StarterPlayer/StarterPlayerScripts/Gearsystem/Interface/{match.group(1)}")'
+        ),
+        source,
+    )
     if ('game:GetService("ReplicatedStorage")' in source
         or 'game:GetService("ServerScriptService")' in source
+        or 'game:GetService("StarterPlayer")' in source
         or "Core:WaitForChild(" in source):
         raise RuntimeError(f"Untranslated Roblox test import in {path}")
     path.write_text(source, encoding="utf-8")

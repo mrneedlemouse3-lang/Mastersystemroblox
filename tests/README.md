@@ -19,7 +19,7 @@ Com o projeto sincronizado pelo Rojo e aberto no Roblox Studio, execute no Comma
     assert(tests.run())
     print("Gearsystem Core, World and SessionService tests passed")
 
-O executor chama CartridgeHeaderTests, MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryControlTests, ControllerPortsTests, PSGTests, VDPTests, MachineTests, Z80ALUTests, Z80RegistersTests, WorldSessionTests, WorldSessionServiceTests e Z80CPUTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
+O executor chama CartridgeHeaderTests, MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryControlTests, ControllerPortsTests, PSGTests, VDPTests, MachineTests, Z80ALUTests, Z80RegistersTests, WorldSessionTests, WorldSessionServiceTests, FrameSurfaceTests e Z80CPUTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
 
 ## Como executar no Luau CLI
 
@@ -27,11 +27,12 @@ Com o interpretador Luau construído a partir da mesma release fixada pela CI:
 
     python3 tests/run_luau_cli_tests.py .tools/luau-build/luau
 
-O script copia src/ e tests/ para uma pasta temporária, traduz somente as expressões de importação de ModuleScripts Roblox para caminhos relativos aceitos pelo Luau CLI e executa as mesmas funções run() das 15 suítes determinísticas. A árvore original do projeto não é modificada. O harness não simula serviços ou APIs da Engine Roblox; ele valida a lógica determinística do Core fora do Studio.
+O script copia src/ e tests/ para uma pasta temporária, traduz somente as expressões de importação de ModuleScripts Roblox para caminhos relativos aceitos pelo Luau CLI e executa as mesmas funções run() das 16 suítes determinísticas. A árvore original do projeto não é modificada. O harness não simula serviços ou APIs da Engine Roblox; ele valida a lógica determinística do Core fora do Studio.
 
 ## Cobertura atual
 
 - Sessões World: exclusividade de uma única sessão ativa de jogador entre casas e remoção global de espectadores/participantes no evento de desconexão.
+- FrameSurface: converte frames Mode 4 indexados em CRAM para buffer RGBA 256×192, compartilha uma EditableImage entre dois ImageLabels, reutiliza buffer, valida dimensões/índices e restaura os conteúdos/libera a imagem. Os testes injetam API de buffer/AssetService e não executam EditableImage real.
 - SessionService: RemoteEvent sender é a fonte do UserId; owner/game catalog/access checks são server-side; start/join/watch/input/leave são encaminhados ao SessionManager; resultados de request são privados; updates só são enviados a jogadores com papel ativo ou que passam no callback de acesso à casa; PlayerRemoving limpa todos os papéis. Os doubles testam o contrato do adaptador, mas não simulam a engine Roblox.
 - Sessões World: autorização do proprietário e catálogo de jogos, isolamento por casa, P1/P2 condicionado à quantidade de jogadores definida pelo catálogo, espectadores, validação/ordenação de entradas, rejeição de sequências repetidas, liberação de P2, promoção de P2 com estado de botões preservado e encerramento quando P1 sai sem P2.
 - Cabeçalho de cartucho: assinatura TMR SEGA nos offsets $1FF0/$3FF0/$7FF0, preferência pelo offset padrão, checksum little-endian armazenado e verificação BIOS SMS Export para faixas $C/$E/$F/$0: checksum válido, mismatch, regiões/mappers sem suporte, faixa incompleta e código não suportado; também cobre região/tamanho, produto BCD válido/inválido, códigos de tamanho problemáticos, bytes malformados, ROM sem header, header truncado e diferença entre tamanho declarado e dump real sem truncamento.
@@ -56,4 +57,4 @@ O renderizador VDP produz fundo e sprites Mode 4 no modelo lógico de 192 linhas
 
 ## Verificação automatizada
 
-O workflow .github/workflows/luau-syntax.yml compila todos os arquivos Luau do projeto com luau-compile 0.749 e executa as 15 suítes com o interpretador Luau da mesma release, usando o harness descrito acima. Isso é um teste funcional do código determinístico do Core no runtime Luau, mas não é um teste de integração da Engine Roblox: apresentação, serviços, rede, EditableImage e áudio real ainda precisam de validação no Roblox Studio.
+O workflow .github/workflows/luau-syntax.yml compila todos os arquivos Luau do projeto com luau-compile 0.749 e executa as 16 suítes com o interpretador Luau da mesma release, usando o harness descrito acima. Isso é um teste funcional do código determinístico do Core no runtime Luau, mas não é um teste de integração da Engine Roblox: apresentação, serviços, rede, EditableImage e áudio real ainda precisam de validação no Roblox Studio.
