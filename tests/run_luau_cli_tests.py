@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the deterministic Gearsystem Core suites with the standalone Luau CLI.
+"""Run the deterministic Gearsystem Core and World suites with the standalone Luau CLI.
 
 The production modules use Roblox ModuleScript paths. This harness copies the
 sources to a temporary directory and rewrites only those import expressions to
@@ -32,6 +32,7 @@ TEST_MODULES = (
     "Z80ALUTests",
     "Z80RegistersTests",
     "Z80CPUTests",
+    "WorldSessionTests",
 )
 
 
@@ -93,7 +94,19 @@ def rewrite_test_imports(path: Path) -> None:
         ),
         source,
     )
-    if 'game:GetService("ReplicatedStorage")' in source or "Core:WaitForChild(" in source:
+    source = re.sub(
+        r'require\(\s*game:GetService\("ServerScriptService"\)\s*'
+        r':WaitForChild\("Gearsystem"\)\s*'
+        r':WaitForChild\("World"\)\s*'
+        r':WaitForChild\("([A-Za-z0-9_]+)"\)\s*\)',
+        lambda match: (
+            f'require("../src/ServerScriptService/Gearsystem/World/{match.group(1)}")'
+        ),
+        source,
+    )
+    if ('game:GetService("ReplicatedStorage")' in source
+        or 'game:GetService("ServerScriptService")' in source
+        or "Core:WaitForChild(" in source):
         raise RuntimeError(f"Untranslated Roblox test import in {path}")
     path.write_text(source, encoding="utf-8")
 
@@ -115,7 +128,7 @@ for _, entry in ipairs(suites) do
     print("[PASS] " .. suiteName)
 end
 
-print(string.format("All %d deterministic Gearsystem Core suites passed.", #suites))
+print(string.format("All %d deterministic Gearsystem suites passed.", #suites))
 """
     path.write_text(source, encoding="utf-8")
 

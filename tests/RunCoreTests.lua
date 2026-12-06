@@ -1,4 +1,4 @@
--- Run all deterministic Gearsystem Core tests from Roblox Studio.
+-- Run all deterministic Gearsystem Core and World tests from Roblox Studio.
 local testRoot = game:GetService("ServerStorage"):WaitForChild("GearsystemTests")
 
 local testModules = {
@@ -15,6 +15,7 @@ local testModules = {
     "Z80ALUTests",
     "Z80RegistersTests",
     "Z80CPUTests",
+    "WorldSessionTests",
 }
 
 local function run()

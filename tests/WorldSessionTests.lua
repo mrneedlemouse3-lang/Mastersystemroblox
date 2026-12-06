@@ -1,0 +1,203 @@
+-- Deterministic tests for server-authoritative house session rules.
+local SessionManager = require(game:GetService("ServerScriptService")
+    :WaitForChild("Gearsystem")
+    :WaitForChild("World")
+    :WaitForChild("SessionManager"))
+
+local function expectEqual(actual, expected, label)
+    assert(actual == expected, string.format(
+        "%s: expected %s, got %s",
+        label, tostring(expected), tostring(actual)
+    ))
+end
+
+local function run()
+    local owners = {
+        ["house-one"] = 101,
+        ["house-two"] = 111,
+    }
+    local games = {
+        duo = {
+            gameId = "duo",
+            title = "Two Player Test",
+            playerCount = 2,
+        },
+        solo = {
+            gameId = "solo",
+            title = "Single Player Test",
+            playerCount = 1,
+        },
+    }
+
+    local manager = SessionManager.new({
+        isHouseOwner = function(houseId, userId)
+            return owners[houseId] == userId
+        end,
+        resolveGame = function(gameId)
+            return games[gameId]
+        end,
+        canJoinPlayer2 = function(houseId, userId)
+            return houseId ~= "closed-house" and userId ~= 999
+        end,
+        canWatchHouse = function(houseId, userId)
+            return houseId ~= "closed-house" and userId ~= 999
+        end,
+    })
+
+    local allowed, reason = manager:startSession("house-one", 202, "duo")
+    expectEqual(allowed, false, "non-owner cannot start a house session")
+    expectEqual(reason, "not_house_owner", "non-owner rejection reason")
+    expectEqual(manager:getSnapshot("house-one"), nil,
+        "unauthorized start does not create a session")
+
+    allowed, reason = manager:startSession("house-one", 101, "missing-game")
+    expectEqual(allowed, false, "unknown game cannot start")
+    expectEqual(reason, "game_unavailable", "unknown game rejection reason")
+
+    local started, snapshot = manager:startSession("house-one", 101, "duo")
+    expectEqual(started, true, "house owner starts a catalogued game")
+    expectEqual(snapshot.gameId, "duo", "snapshot game id")
+    expectEqual(snapshot.p1UserId, 101, "session owner occupies P1")
+    expectEqual(snapshot.p2UserId, nil, "P2 starts empty")
+    expectEqual(snapshot.playerCount, 2, "trusted catalog supplies player count")
+    expectEqual(snapshot.spectatorCount, 0, "new session has no spectators")
+
+    local originalSessionId = snapshot.sessionId
+    allowed, reason = manager:startSession("house-one", 101, "solo")
+    expectEqual(allowed, false, "house cannot create a second concurrent session")
+    expectEqual(reason, "session_exists", "duplicate session rejection reason")
+
+    allowed, reason = manager:joinPlayer2("house-one", 999)
+    expectEqual(allowed, false, "unauthorized user cannot claim P2")
+    expectEqual(reason, "not_allowed_to_join", "P2 authorization rejection")
+
+    local watched
+    watched, snapshot = manager:addSpectator("house-one", 303)
+    expectEqual(watched, true, "visitor joins as a spectator")
+    expectEqual(manager:getRole("house-one", 303), "spectator",
+        "spectator role is recorded")
+    watched, reason = manager:addSpectator("house-one", 999)
+    expectEqual(watched, false, "unauthorized user cannot watch the house")
+    expectEqual(reason, "not_allowed_to_watch", "spectator authorization rejection")
+
+    watched = manager:addSpectator("house-one", 202)
+    expectEqual(watched, true, "future P2 can initially be a spectator")
+    local joined
+    joined, snapshot = manager:joinPlayer2("house-one", 202)
+    expectEqual(joined, true, "visitor claims the free P2 slot")
+    expectEqual(manager:getRole("house-one", 202), "P2",
+        "player role replaces spectator role")
+    expectEqual(snapshot.spectatorCount, 1,
+        "claiming P2 removes only that user's spectator role")
+    expectEqual(snapshot.p2UserId, 202, "P2 slot records the new player")
+
+    local inputAccepted, inputEvent = manager:submitInput(
+        "house-one", 101, 0, "Up", true
+    )
+    expectEqual(inputAccepted, true, "P1 input is accepted")
+    expectEqual(inputEvent.playerSlot, 1, "P1 input is routed to controller one")
+    expectEqual(inputEvent.sessionId, originalSessionId,
+        "input event is bound to the active session")
+
+    inputAccepted, inputEvent = manager:submitInput(
+        "house-one", 202, 0, "Button1", true
+    )
+    expectEqual(inputAccepted, true, "P2 input is accepted")
+    expectEqual(inputEvent.playerSlot, 2, "P2 input is routed to controller two")
+    inputAccepted, reason = manager:submitInput(
+        "house-one", 202, 0, "Button1", false
+    )
+    expectEqual(inputAccepted, false, "duplicate input sequence is rejected")
+    expectEqual(reason, "stale_input_sequence", "sequence rejection reason")
+
+    inputAccepted, reason = manager:submitInput(
+        "house-one", 202, 1, "Fire", true
+    )
+    expectEqual(inputAccepted, false, "unknown button is rejected")
+    expectEqual(reason, "invalid_button", "button rejection reason")
+    inputAccepted, reason = manager:submitInput(
+        "house-one", 303, 1, "Up", true
+    )
+    expectEqual(inputAccepted, false, "spectator cannot submit controller input")
+    expectEqual(reason, "not_an_active_player", "spectator input rejection")
+
+    local left, leaveEvent = manager:leave("house-one", 202)
+    expectEqual(left, true, "P2 can leave the session")
+    expectEqual(leaveEvent.releasedPlayerSlot, 2, "P2 leave releases controller two")
+    expectEqual(leaveEvent.snapshot.p2UserId, nil, "P2 slot is free after leaving")
+    expectEqual(leaveEvent.snapshot.p2InputState.Button1, false,
+        "leaving P2 clears its held buttons")
+    expectEqual(manager:getRole("house-one", 101), "P1",
+        "P1 remains in control when P2 leaves")
+
+    joined, snapshot = manager:joinPlayer2("house-one", 202)
+    expectEqual(joined, true, "vacated P2 slot can be claimed again")
+    inputAccepted = manager:submitInput("house-one", 202, 0, "Right", true)
+    expectEqual(inputAccepted, true, "rejoined P2 starts a new input sequence")
+    inputAccepted = manager:submitInput("house-one", 101, 1, "Up", true)
+    expectEqual(inputAccepted, true, "P1 updates a held direction")
+
+    local beforePromotion = manager:getSnapshot("house-one")
+    left, leaveEvent = manager:leave("house-one", 101)
+    expectEqual(left, true, "P1 can leave while P2 is present")
+    expectEqual(leaveEvent.eventType, "player_promoted",
+        "P1 departure promotes P2")
+    expectEqual(leaveEvent.promotedUserId, 202, "P2 is promoted")
+    expectEqual(leaveEvent.sessionId, originalSessionId,
+        "promotion preserves the active session identity")
+    expectEqual(leaveEvent.snapshot.sessionId, beforePromotion.sessionId,
+        "promotion does not create a replacement session")
+    expectEqual(leaveEvent.snapshot.p1UserId, 202,
+        "former P2 now owns controller one")
+    expectEqual(leaveEvent.snapshot.p2UserId, nil,
+        "promotion frees controller two")
+    expectEqual(leaveEvent.snapshot.p1InputState.Right, true,
+        "held P2 input is transferred to P1")
+    expectEqual(leaveEvent.snapshot.p1InputState.Up, false,
+        "departing P1 held inputs are not inherited")
+    expectEqual(leaveEvent.snapshot.p2InputState.Right, false,
+        "vacated P2 controller state is cleared")
+    expectEqual(manager:getRole("house-one", 202), "P1",
+        "promoted player role is updated")
+    expectEqual(manager:getRole("house-one", 101), nil,
+        "departed P1 no longer has a role")
+    expectEqual(manager:getRole("house-one", 303), "spectator",
+        "spectators remain attached to the same session")
+
+    inputAccepted, inputEvent = manager:submitInput(
+        "house-one", 202, 1, "Right", false
+    )
+    expectEqual(inputAccepted, true, "promoted P1 continues its input sequence")
+    expectEqual(inputEvent.playerSlot, 1, "promoted player's input targets P1")
+    inputAccepted, reason = manager:submitInput(
+        "house-one", 101, 2, "Up", true
+    )
+    expectEqual(inputAccepted, false, "departed P1 cannot submit more input")
+    expectEqual(reason, "not_an_active_player", "departed player input rejection")
+
+    local soloStarted, soloSnapshot = manager:startSession(
+        "house-two", 111, "solo"
+    )
+    expectEqual(soloStarted, true, "another house starts an independent session")
+    expectEqual(soloSnapshot.sessionId, originalSessionId + 1,
+        "sessions receive distinct identities")
+    local soloJoin
+    soloJoin, reason = manager:joinPlayer2("house-two", 112)
+    expectEqual(soloJoin, false, "single-player title rejects P2")
+    expectEqual(reason, "single_player_game", "single-player rejection reason")
+    expectEqual(manager:getSnapshot("house-one").p1UserId, 202,
+        "a second house does not alter the first session")
+
+    left, leaveEvent = manager:leave("house-two", 111)
+    expectEqual(left, true, "P1 can end a session without P2")
+    expectEqual(leaveEvent.eventType, "session_ended",
+        "last active player departure ends the session")
+    expectEqual(manager:getSnapshot("house-two"), nil,
+        "ended session is removed from the registry")
+    expectEqual(manager:getSnapshot("house-one").sessionId, originalSessionId,
+        "ending another house does not affect the first session")
+
+    return true
+end
+
+return { run = run }
