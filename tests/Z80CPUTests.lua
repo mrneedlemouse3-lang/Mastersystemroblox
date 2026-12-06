@@ -1160,6 +1160,180 @@ local function run()
         expectEqual(registers:get16("WZ"), 0x000F, "OTDR final MEMPTR")
     end
 
+    -- DD/FD implement the first indexed-register families: pair loads,
+    -- arithmetic, high/low byte registers, stack, indirect jump and prefix
+    -- substitution rules.
+    do
+        local cpu = createMachine({
+            [0] = 0xDD, [1] = 0x21, [2] = 0x00, [3] = 0x20, -- LD IX,$2000
+            [4] = 0xFD, [5] = 0x21, [6] = 0x00, [7] = 0x30, -- LD IY,$3000
+            [8] = 0xDD, [9] = 0x23, -- INC IX
+            [10] = 0xFD, [11] = 0x2B, -- DEC IY
+            [12] = 0xDD, [13] = 0x09, -- ADD IX,BC
+            [14] = 0xFD, [15] = 0x19, -- ADD IY,DE
+            [16] = 0xDD, [17] = 0x26, [18] = 0x12, -- LD IXH,$12
+            [19] = 0xDD, [20] = 0x2E, [21] = 0x34, -- LD IXL,$34
+            [22] = 0xFD, [23] = 0x24, -- INC IYH
+            [24] = 0xFD, [25] = 0x2D, -- DEC IYL
+            [26] = 0xDD, [27] = 0xEB, -- prefix ignored: EX DE,HL
+        }, {
+            BC = 0x0001,
+            DE = 0x0002,
+            HL = 0x4567,
+            AF = 0x0000,
+        })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 14, "LD IX,nn T-states")
+        expectEqual(registers:get16("IX"), 0x2000, "LD IX,nn result")
+        expectEqual(cpu:step(), 14, "LD IY,nn T-states")
+        expectEqual(registers:get16("IY"), 0x3000, "LD IY,nn result")
+        expectEqual(cpu:step(), 10, "INC IX T-states")
+        expectEqual(registers:get16("IX"), 0x2001, "INC IX result")
+        expectEqual(cpu:step(), 10, "DEC IY T-states")
+        expectEqual(registers:get16("IY"), 0x2FFF, "DEC IY result")
+        expectEqual(cpu:step(), 15, "ADD IX,BC T-states")
+        expectEqual(registers:get16("IX"), 0x2002, "ADD IX,BC result")
+        expectEqual(registers:get16("WZ"), 0x2002, "ADD IX,BC WZ")
+        expectEqual(cpu:step(), 15, "ADD IY,DE T-states")
+        expectEqual(registers:get16("IY"), 0x3001, "ADD IY,DE result")
+        expectEqual(cpu:step(), 11, "LD IXH,n T-states")
+        expectEqual(cpu:step(), 11, "LD IXL,n T-states")
+        expectEqual(registers:get16("IX"), 0x1234, "IXH/IXL byte writes")
+        expectEqual(cpu:step(), 8, "INC IYH T-states")
+        expectEqual(cpu:step(), 8, "DEC IYL T-states")
+        expectEqual(registers:get16("IY"), 0x3000, "IYH/IYL byte operations")
+        expectEqual(cpu:step(), 8, "DD-prefixed EX DE,HL ignores prefix")
+        expectEqual(registers:get16("DE"), 0x4567, "DD EB exchanges DE and HL")
+        expectEqual(registers:get16("HL"), 0x0002, "DD EB leaves IX unaffected")
+        expectEqual(registers:get16("IX"), 0x1234, "DD EB does not exchange IX")
+    end
+
+    -- Indexed memory addressing uses a signed displacement. Immediate stores
+    -- consume displacement before data; INC/DEC indexed memory return flags.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xDD, [1] = 0x21, [2] = 0x00, [3] = 0x20, -- LD IX,$2000
+            [4] = 0xDD, [5] = 0x36, [6] = 0xFE, [7] = 0x5A, -- LD (IX-2),$5A
+            [8] = 0xFD, [9] = 0x21, [10] = 0x00, [11] = 0x30, -- LD IY,$3000
+            [12] = 0xFD, [13] = 0x7E, [14] = 0x02, -- LD A,(IY+2)
+            [15] = 0xDD, [16] = 0x34, [17] = 0xFE, -- INC (IX-2)
+            [18] = 0xFD, [19] = 0x35, [20] = 0xFF, -- DEC (IY-1)
+            [21] = 0xDD, [22] = 0x70, [23] = 0xFD, -- LD (IX-3),B
+            [24] = 0xFD, [25] = 0x66, [26] = 0xFF, -- LD H,(IY-1)
+            [27] = 0xDD, [28] = 0x74, [29] = 0xFE, -- LD (IX-2),H
+        }, {
+            BC = 0x7B00,
+            AF = 0x0000,
+            H = 0x66,
+        })
+        local registers = cpu:getRegisters()
+        memory[0x3002] = 0xA5
+        memory[0x2FFF] = 0x10
+
+        expectEqual(cpu:step(), 14, "indexed LD IX,nn")
+        expectEqual(cpu:step(), 19, "LD (IX+d),n T-states")
+        expectEqual(memory[0x1FFE], 0x5A, "LD (IX-2),n result")
+        expectEqual(registers:get16("WZ"), 0x1FFE, "LD (IX-2),n WZ")
+        expectEqual(cpu:step(), 14, "indexed LD IY,nn")
+        expectEqual(cpu:step(), 19, "LD A,(IY+d) T-states")
+        expectEqual(registers:get8("A"), 0xA5, "LD A,(IY+2) result")
+        expectEqual(cpu:step(), 23, "INC (IX+d) T-states")
+        expectEqual(memory[0x1FFE], 0x5B, "INC (IX-2) memory result")
+        expectEqual(registers:get8("F"), 0x28, "INC (IX-2) flags")
+        expectEqual(cpu:step(), 23, "DEC (IY+d) T-states")
+        expectEqual(memory[0x2FFF], 0x0F, "DEC (IY-1) memory result")
+        expectEqual(registers:get8("F"), 0x0A, "DEC (IY-1) flags")
+        expectEqual(cpu:step(), 19, "LD (IX+d),B T-states")
+        expectEqual(memory[0x1FFD], 0x7B, "LD (IX-3),B result")
+        expectEqual(cpu:step(), 19, "LD H,(IY+d) T-states")
+        expectEqual(registers:get8("H"), 0x0F,
+            "LD H,(IY-1) writes ordinary H, not IYH")
+        expectEqual(cpu:step(), 19, "LD (IX+d),H T-states")
+        expectEqual(memory[0x1FFE], 0x0F,
+            "LD (IX-2),H reads ordinary H when indexed memory participates")
+    end
+
+    -- Indexed stack/control instructions and prefix chaining.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xDD, [1] = 0xE5, -- PUSH IX
+            [2] = 0xFD, [3] = 0xE1, -- POP IY
+            [4] = 0xDD, [5] = 0xE3, -- EX (SP),IX
+            [6] = 0xFD, [7] = 0xF9, -- LD SP,IY
+        }, {
+            IX = 0x1234,
+            IY = 0x0000,
+            SP = 0xD000,
+        })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 15, "PUSH IX T-states")
+        expectEqual(registers:get16("SP"), 0xCFFE, "PUSH IX SP")
+        expectEqual(memory[0xCFFE], 0x34, "PUSH IX low byte")
+        expectEqual(memory[0xCFFF], 0x12, "PUSH IX high byte")
+        expectEqual(cpu:step(), 14, "POP IY T-states")
+        expectEqual(registers:get16("IY"), 0x1234, "POP IY result")
+        expectEqual(cpu:step(), 23, "EX (SP),IX T-states")
+        expectEqual(registers:get16("IX"), 0x1234, "EX (SP),IX reads stack data")
+        expectEqual(memory[0xCFFE], 0x34, "EX (SP),IX writes low IX byte")
+        expectEqual(memory[0xCFFF], 0x12, "EX (SP),IX writes high IX byte")
+        expectEqual(cpu:step(), 10, "LD SP,IY T-states")
+        expectEqual(registers:get16("SP"), 0x1234, "LD SP,IY result")
+    end
+
+    -- DDCB/FDCB use a signed displacement before the final opcode byte.
+    -- The final opcode is not an M1 fetch, so R increments twice, not three.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xDD, [1] = 0x21, [2] = 0x00, [3] = 0x20, -- LD IX,$2000
+            [4] = 0xDD, [5] = 0xCB, [6] = 0x01, [7] = 0x00, -- RLC (IX+1),B
+            [8] = 0xFD, [9] = 0x21, [10] = 0x00, [11] = 0x30, -- LD IY,$3000
+            [12] = 0xFD, [13] = 0xCB, [14] = 0xFF, [15] = 0x46, -- BIT 0,(IY-1)
+            [16] = 0xFD, [17] = 0xCB, [18] = 0xFF, [19] = 0xC0, -- SET 0,(IY-1),B
+        }, { BC = 0x1200 })
+        local registers = cpu:getRegisters()
+        memory[0x2001] = 0x81
+        memory[0x2FFF] = 0x00
+
+        expectEqual(cpu:step(), 14, "DDCB fixture LD IX,nn")
+        expectEqual(cpu:step(), 23, "DDCB RLC (IX+d),B T-states")
+        expectEqual(memory[0x2001], 0x03, "DDCB RLC memory result")
+        expectEqual(registers:get8("B"), 0x03, "DDCB RLC register copy")
+        expectEqual(registers:get8("F"), 0x05, "DDCB RLC flags")
+        expectEqual(registers:get8("R"), 4, "DDCB final opcode is not an M1 fetch")
+        expectEqual(registers:get16("WZ"), 0x2001, "DDCB effective address in WZ")
+
+        expectEqual(cpu:step(), 14, "FDCB fixture LD IY,nn")
+        expectEqual(cpu:step(), 20, "FDCB BIT (IY+d) T-states")
+        expectEqual(memory[0x2FFF], 0x00, "FDCB BIT does not modify memory")
+        expectEqual(bit32.band(registers:get8("F"), 0x55), 0x55,
+            "FDCB BIT flags include H, Z, P/V and address-derived Y")
+        expectEqual(registers:get16("WZ"), 0x2FFF, "FDCB BIT effective address in WZ")
+
+        expectEqual(cpu:step(), 23, "FDCB SET (IY+d),B T-states")
+        expectEqual(memory[0x2FFF], 0x01, "FDCB SET memory result")
+        expectEqual(registers:get8("B"), 0x01, "FDCB SET register copy")
+    end
+
+    -- A repeated DD/FD sequence uses the last index prefix. An ignored DD
+    -- before ED contributes four T-states while preserving ED decoding.
+    do
+        local cpu = createMachine({
+            [0] = 0xDD, [1] = 0xFD, [2] = 0x21,
+            [3] = 0x34, [4] = 0x12, -- LD IY,$1234
+            [5] = 0xDD, [6] = 0xED, [7] = 0x4A, -- DD ignored; ADC HL,BC
+            [8] = 0xDD, [9] = 0x00, -- DD ignored NOP
+        }, { BC = 1, HL = 0x0100 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 18, "repeated DD/FD prefix T-states")
+        expectEqual(registers:get16("IY"), 0x1234, "last DD/FD prefix selects IY")
+        expectEqual(registers:get16("IX"), 0xFFFF, "earlier DD prefix does not load IX")
+        expectEqual(registers:get8("R"), 3, "both prefixes and opcode increment R")
+        expectEqual(cpu:step(), 19, "ignored DD before ED T-states")
+        expectEqual(registers:get16("HL"), 0x0102, "ignored DD ED executes ADC HL,BC")
+        expectEqual(cpu:step(), 8, "ignored DD before NOP T-states")
+    end
+
     -- Unsupported prefixes fail loudly instead of silently becoming NOP.
     do
         local cpu = createMachine({ [0] = 0xDD })
