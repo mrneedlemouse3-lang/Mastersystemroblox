@@ -326,3 +326,35 @@ Fontes:
 - [ZOT — Q register model](https://github.com/antirez/ZOT/blob/main/z80-specs/z80_reference.md): fórmula de Q e comportamento esperado para SCF/CCF.
 
 A implementação Luau rastreia escritas explícitas em F (não mera alteração numérica): o valor escrito é guardado em Q; a ausência de escrita limpa Q. O executor calcula X/Y de SCF/CCF pela fórmula acima, limpa o contexto anterior para DD/FD, expõe getQ() para diagnóstico e inclui q no snapshot de Machine. Os testes escritos cobrem CP com F numericamente inalterado, NOP, POP AF, EX AF,AF', SCF/CCF e DD/FD SCF/CCF. Eles ainda não foram executados em Luau/Roblox Studio; a suite z80ccf/z80ccfscr e comparação de hardware continuam necessárias.
+
+## Cabeçalho de cartucho TMR SEGA
+
+O cabeçalho padrão SMS/Game Gear ocupa 16 bytes e pode aparecer nos offsets `$1FF0`, `$3FF0` ou `$7FF0`. O BIOS procura a assinatura `TMR SEGA` nessas posições. O formato comum é:
+
+| Offset relativo | Campo |
+|---|---|
+| `+0..+7` | Assinatura ASCII `TMR SEGA` |
+| `+8..+9` | Reservado |
+| `+10..+11` | Checksum de 16 bits (armazenado little-endian no cabeçalho comum) |
+| `+12..+14` | Código de produto empacotado (2,5 bytes) |
+| `+14` nibble baixo | Revisão do software |
+| `+15` nibble alto | Região e sistema |
+| `+15` nibble baixo | Tamanho declarado / seletor da faixa de checksum |
+
+Códigos de região: `$3` SMS Japão, `$4` SMS Export, `$5` Game Gear Japão, `$6` Game Gear Export, `$7` Game Gear Internacional. Códigos de tamanho: `$A` 8 KiB, `$B` 16 KiB, `$C` 32 KiB, `$D` 48 KiB, `$E` 64 KiB, `$F` 128 KiB, `$0` 256 KiB, `$1` 512 KiB e `$2` 1 MiB. Alguns códigos são raros ou têm problemas em certas versões de BIOS.
+
+**Atenção:** o valor de tamanho não é necessariamente o tamanho total do dump. Alguns títulos usam um valor menor para limitar o intervalo que o BIOS percorre durante a verificação de checksum. Cabeçalhos podem estar incorretos ou ausentes, principalmente em títulos japoneses; a presença da assinatura é uma indicação de metadata, não prova completa de autenticidade ou compatibilidade. O parser mantém o comprimento real da ROM separado e nunca trunca os bytes pelo valor declarado.
+
+Fontes:
+- [SMS Power — ROM Header](https://www.smspower.org/Development/ROMHeader): assinatura, offsets, campos, códigos de região e tabela de tamanho; nota sobre cabeçalhos incorretos e valores menores que o dump.
+- [SMS Power — BIOSes](https://www.smspower.org/Development/BIOSes): busca do BIOS em três endereços, rejeição de região e checksum.
+- [SMS Power — SDSC ROM Tag Specification](https://www.smspower.org/Development/SDSCROMTagSpecification): interpretação da região, checksum e faixas verificadas pelo BIOS.
+- [WLA-DX — .SMSHEADER](https://wla-dx.readthedocs.io/en/latest/asmdiv.html#smsheader): campos de região, versão, tamanho e cálculo de checksum em ferramentas de desenvolvimento.
+
+### Parser Luau
+
+`CartridgeHeader.inspect(romBytes)` pesquisa `$7FF0`, `$3FF0` e `$1FF0`, em ordem, exige os 16 bytes completos e devolve metadata sem mutar o vetor de bytes. Retorna a região/sistema, tamanho declarado, comprimento real, checksum armazenado, bytes de código de produto e versão. Região/tamanho desconhecidos e diferenças entre tamanho declarado e real viram avisos; ausência de cabeçalho também não impede a criação de `Machine`.
+
+`Machine.new()` conserva os bytes originais no `SegaMapper` e guarda o resultado em `machine.cartridge`; `Machine:getSnapshot()` inclui `cartridge`. Nesta etapa o checksum não é validado (`checksumValidation = not_checked`), o código de produto fica bruto, e não há seleção automática de mapper/SRAM. Para isso, ainda é preciso implementar cálculo correto da faixa de checksum, detecção de hardware/mapper e validação com ROMs de diagnóstico autorizadas.
+
+`CartridgeHeaderTests.lua` cobre assinatura, três offsets, prioridade `$7FF0`, região SMS/GG, códigos de tamanho, checksum armazenado, campos desconhecidos, dump maior que o tamanho declarado, ROM sem header e header truncado. `MachineTests.lua` verifica a exposição dos dados sem truncar o ROM. Os testes foram escritos; esta sessão ainda não executou as suítes em runtime Roblox.
