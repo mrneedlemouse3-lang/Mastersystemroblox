@@ -443,7 +443,7 @@ function Z80CPU:_executeEDBlock(extendedOpcode)
         if repeating and count ~= 0 then
             local pc = wrap16(registers:get16("PC") - 2)
             registers:set16("PC", pc)
-            registers:set16("WZ", wrap16(pc + 1))
+            -- LDI/LDD/LDIR/LDDR do not modify MEMPTR/WZ.
             return 21
         end
         return 16
@@ -498,7 +498,9 @@ function Z80CPU:_executeEDBlock(extendedOpcode)
     local input = operation == 2
 
     if input then
-        portAddress = newB * 0x100 + portLow
+        -- The Z80 presents the original BC value on the I/O address bus;
+        -- B is decremented only after the byte has been sampled.
+        portAddress = oldBC
         value = self:_readIO(portAddress)
         self.bus:write(oldHL, value)
     else
@@ -540,12 +542,21 @@ function Z80CPU:_executeEDBlock(extendedOpcode)
         flags = bit32.bor(flags, FLAG.PV)
     end
     registers:set8("F", flags)
-    registers:set16("WZ", wrap16(portAddress + direction))
+
+    local newBC = newB * 0x100 + portLow
+    if input then
+        -- INI/IND MEMPTR is the original BC +/- 1.
+        registers:set16("WZ", wrap16(oldBC + direction))
+    else
+        -- OUTI/OUTD MEMPTR is the decremented BC +/- 1.
+        registers:set16("WZ", wrap16(newBC + direction))
+    end
 
     if repeating and newB ~= 0 then
         local pc = wrap16(registers:get16("PC") - 2)
         registers:set16("PC", pc)
-        registers:set16("WZ", wrap16(pc + 1))
+        -- The repeating block-I/O forms retain the per-iteration
+        -- INI/IND/OUTI/OUTD MEMPTR rule, not the PC-relative repeat rule.
         return 21
     end
     return 16
