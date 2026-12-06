@@ -100,12 +100,25 @@ local function run()
             "system RAM overlay reports mapped")
         expectEqual(sramMapper:isCartridgeRAMMapped(0xBFFF), false,
             "system RAM overlay does not affect slot 2")
-        expectEqual(sramMapper:read(0xC000), 0xEE,
-            "system RAM overlay exposes SRAM")
+        expectEqual(sramMapper:read(0xC000), 0xA5,
+            "system RAM window aliases the first 16 KiB already written as slot-2 bank zero")
         expectEqual(sramMapper:write(0xC000, 0x7B), true,
             "write system-window SRAM")
         expectEqual(sramMapper:read(0xC000), 0x7B,
             "read system-window SRAM")
+
+        -- The fixed $C000-$FFFF window shares physical SRAM bank zero with
+        -- slot 2. Bit 2 changes only the selectable slot-2 half.
+        sramMapper:write(0xFFFC, 0x18)
+        expectEqual(sramMapper:read(0x8000), 0x7B,
+            "slot-2 bank zero aliases writes through the system-RAM overlay")
+        sramMapper:write(0xFFFC, 0x1C)
+        expectEqual(sramMapper:read(0xC000), 0x7B,
+            "slot-2 bank select does not change the fixed system-RAM SRAM window")
+        expectEqual(sramMapper:read(0x8000), 0x5A,
+            "slot 2 independently selects SRAM bank one")
+
+        sramMapper:write(0xFFFC, 0x10)
         expectEqual(sramMapper:write(0xFFFD, 3), true,
             "mapper register remains writable while SRAM overlays system RAM")
         expectEqual(sramMapper:getBankRegister(0), 3,

@@ -117,8 +117,10 @@ function SegaMapper:_getCartridgeRAMOffset(address)
     end
 
     if normalized >= RAM_START and bit32.band(control, 0x10) ~= 0 then
-        -- The $C000-$FFFF overlay is a single 16 KiB window. For smaller SRAM
-        -- capacities the hardware window repeats the available RAM.
+        -- The $C000-$FFFF overlay is always the first 16 KiB of cartridge
+        -- SRAM. On a 32 KiB part it aliases slot-2 bank zero; bit 2 selects
+        -- the slot-2 bank only and never changes this fixed system-RAM window.
+        -- Smaller SRAM capacities repeat their available bytes as needed.
         return (normalized - RAM_START) % self.cartridgeRAMSize
     end
 
