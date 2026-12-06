@@ -241,6 +241,12 @@ local function run()
     expectEqual(feedback.arguments[2], false,
         "spectator cannot control a console")
 
+    remotes.StartSession:fireServer(secondOwner, "house-two", "duo")
+    expectEqual(
+        service.sessionManager:getSnapshot("house-two").p1UserId,
+        secondOwner.UserId,
+        "second house has its own active session"
+    )
     remotes.JoinPlayer2:fireServer(player2, "house-two")
     feedback = lastDelivery(remotes.RequestResult, player2)
     expectEqual(feedback.arguments[2], false,
