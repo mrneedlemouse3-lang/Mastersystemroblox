@@ -453,6 +453,25 @@ local function run()
             "IN (C) does not modify A")
         expectEqual(flagOnlyInput:getRegisters():get8("F"), 0xAD,
             "IN (C) updates flags")
+
+        local parityBus = { readValue = 0 }
+        function parityBus:read(_)
+            return self.readValue
+        end
+        function parityBus:write(_, _)
+            return true
+        end
+        local parityInput = createMachine({
+            [0] = 0xED, [1] = 0x70,
+            [2] = 0xED, [3] = 0x70,
+        }, { BC = 0x0000, AF = 0xFFFF }, parityBus)
+        expectEqual(parityInput:step(), 12, "IN (C) zero input")
+        expectEqual(parityInput:getRegisters():get8("F"), 0x45,
+            "IN (C) zero sets Z/parity, preserves carry and clears H/N")
+        parityBus.readValue = 0x01
+        expectEqual(parityInput:step(), 12, "IN (C) odd parity input")
+        expectEqual(parityInput:getRegisters():get8("F"), FLAG.C,
+            "IN (C) odd parity clears P/V and preserves carry")
     end
 
     -- ED interrupt-mode instructions set the mode consumed by INT acknowledge.
