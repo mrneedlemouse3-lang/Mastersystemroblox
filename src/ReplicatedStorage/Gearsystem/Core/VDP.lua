@@ -417,7 +417,9 @@ end
 
 function VDP:getBackdropPaletteIndex()
     -- R7 selects the border/backdrop color from the second CRAM bank.
-    return BACKDROP_PALETTE_BASE + bit32.band(self.registers[7], 0x0F)
+    -- Registers are stored at index (hardware register number + 1), so R7
+    -- lives at array index 8; index 7 is R6 (sprite pattern table select).
+    return BACKDROP_PALETTE_BASE + bit32.band(self.registers[8], 0x0F)
 end
 
 function VDP:_readNameTableEntry(tileX, tileY)

@@ -78,6 +78,9 @@ local function run()
         writeRegister(ports, 8, 0x0F)
         expectEqual(vdp:getBackdropPaletteIndex(), 19,
             "R8 horizontal scroll does not change backdrop")
+        writeRegister(ports, 6, 0x04) -- Select sprite patterns from VRAM bank 1.
+        expectEqual(vdp:getBackdropPaletteIndex(), 19,
+            "R6 sprite pattern base does not change backdrop")
         writeRegister(ports, 7, 0x05)
         expectEqual(vdp:getBackdropPaletteIndex(), 21,
             "changing R7 changes backdrop palette index")
