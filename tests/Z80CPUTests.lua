@@ -1,0 +1,262 @@
+-- Deterministic instruction, register, memory and timing tests for Z80CPU.
+local Z80CPU = require(game:GetService("ReplicatedStorage")
+    :WaitForChild("Gearsystem")
+    :WaitForChild("Core")
+    :WaitForChild("Z80CPU"))
+
+local FLAG = {
+    C = 0x01,
+    N = 0x02,
+    PV = 0x04,
+    X = 0x08,
+    H = 0x10,
+    Y = 0x20,
+    Z = 0x40,
+    S = 0x80,
+}
+
+local function expectEqual(actual, expected, label)
+    assert(actual == expected, string.format(
+        "%s: expected %s, got %s",
+        label, tostring(expected), tostring(actual)
+    ))
+end
+
+local function createMachine(program, initialState)
+    local memory = {}
+    for address = 0, 0xFFFF do
+        memory[address] = 0x00
+    end
+    for address, value in pairs(program) do
+        memory[address] = value
+    end
+
+    local bus = {}
+
+    function bus:read(address)
+        return memory[address % 0x10000]
+    end
+
+    function bus:write(address, value)
+        memory[address % 0x10000] = value % 0x100
+        return true
+    end
+
+    return Z80CPU.new(bus, initialState), memory
+end
+
+local function run()
+    -- LD rr,nn and NOP.
+    do
+        local cpu = createMachine({
+            [0] = 0x01, [1] = 0x34, [2] = 0x12, -- LD BC,$1234
+            [3] = 0x11, [4] = 0x78, [5] = 0x56, -- LD DE,$5678
+            [6] = 0x00, -- NOP
+        })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 10, "LD BC,nn T-states")
+        expectEqual(registers:get16("BC"), 0x1234, "LD BC,nn result")
+        expectEqual(registers:get16("PC"), 3, "LD BC,nn PC")
+
+        expectEqual(cpu:step(), 10, "LD DE,nn T-states")
+        expectEqual(registers:get16("DE"), 0x5678, "LD DE,nn result")
+        expectEqual(cpu:step(), 4, "NOP T-states")
+        expectEqual(registers:get16("PC"), 7, "NOP PC")
+        expectEqual(registers:get8("R"), 3, "R increments on opcode fetch")
+        expectEqual(cpu:getTotalTStates(), 24, "total instruction T-states")
+    end
+
+    -- Immediate and register ALU operations.
+    do
+        local cpu = createMachine({
+            [0] = 0x3E, [1] = 0x7F, -- LD A,$7F
+            [2] = 0xC6, [3] = 0x01, -- ADD A,$01
+            [4] = 0x06, [5] = 0x01, -- LD B,$01
+            [6] = 0x88, -- ADC A,B
+        })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 7, "LD A,n T-states")
+        expectEqual(cpu:step(), 7, "ADD A,n T-states")
+        expectEqual(registers:get8("A"), 0x80, "ADD A,n result")
+        expectEqual(registers:get8("F"), 0x94, "ADD A,n sign/overflow/half-carry flags")
+
+        expectEqual(cpu:step(), 7, "LD B,n T-states")
+        expectEqual(cpu:step(), 4, "ADC A,B T-states")
+        expectEqual(registers:get8("A"), 0x81, "ADC A,B result")
+        expectEqual(registers:get8("F"), FLAG.S, "ADC A,B flags")
+    end
+
+    -- CP leaves A unchanged and copies undocumented X/Y flags from operand.
+    do
+        local cpu = createMachine({
+            [0] = 0xFE, [1] = 0x28, -- CP $28
+        }, { AF = 0x5000 })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 7, "CP n T-states")
+        expectEqual(registers:get8("A"), 0x50, "CP preserves A")
+        expectEqual(registers:get8("F"), 0x3A, "CP flags")
+    end
+
+    -- INC B preserves carry and computes overflow at $7F -> $80.
+    do
+        local cpu = createMachine({ [0] = 0x04 }, { BC = 0x7F00, AF = 0x0001 })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 4, "INC B T-states")
+        expectEqual(registers:get8("B"), 0x80, "INC B result")
+        expectEqual(registers:get8("F"), 0x95, "INC B flags and preserved carry")
+    end
+
+    -- LD (HL),n and LD A,(HL) / LD (HL),A.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0x21, [1] = 0x00, [2] = 0xC0, -- LD HL,$C000
+            [3] = 0x36, [4] = 0x5A, -- LD (HL),$5A
+            [5] = 0x7E, -- LD A,(HL)
+            [6] = 0x77, -- LD (HL),A
+        })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 10, "LD HL,nn T-states")
+        expectEqual(cpu:step(), 10, "LD (HL),n T-states")
+        expectEqual(memory[0xC000], 0x5A, "LD (HL),n memory write")
+        expectEqual(cpu:step(), 7, "LD A,(HL) T-states")
+        expectEqual(registers:get8("A"), 0x5A, "LD A,(HL) result")
+        expectEqual(cpu:step(), 7, "LD (HL),A T-states")
+        expectEqual(memory[0xC000], 0x5A, "LD (HL),A memory write")
+    end
+
+    -- CALL / RET use little-endian stack layout and restore SP.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xCD, [1] = 0x08, [2] = 0x00, -- CALL $0008
+            [3] = 0x3E, [4] = 0x11, -- LD A,$11
+            [5] = 0x76, -- HALT
+            [8] = 0x3E, [9] = 0x42, -- LD A,$42
+            [10] = 0xC9, -- RET
+        })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 17, "CALL T-states")
+        expectEqual(registers:get16("PC"), 8, "CALL target")
+        expectEqual(registers:get16("SP"), 0xDFEE, "CALL stack pointer")
+        expectEqual(memory[0xDFEE], 3, "CALL pushes return low byte")
+        expectEqual(memory[0xDFEF], 0, "CALL pushes return high byte")
+
+        expectEqual(cpu:step(), 7, "subroutine LD A,n T-states")
+        expectEqual(registers:get8("A"), 0x42, "subroutine accumulator")
+        expectEqual(cpu:step(), 10, "RET T-states")
+        expectEqual(registers:get16("PC"), 3, "RET restores PC")
+        expectEqual(registers:get16("SP"), 0xDFF0, "RET restores SP")
+
+        expectEqual(cpu:step(), 7, "caller LD A,n T-states")
+        expectEqual(registers:get8("A"), 0x11, "caller resumes")
+        expectEqual(cpu:step(), 4, "HALT T-states")
+        expectEqual(cpu:isHalted(), true, "HALT state")
+        expectEqual(registers:get16("PC"), 6, "HALT advances PC once")
+
+        expectEqual(cpu:step(), 4, "HALT refresh cycle")
+        expectEqual(registers:get16("PC"), 6, "HALT cycle does not advance PC")
+    end
+
+    -- Conditional JR takes 12 T-states and skips bytes when NZ is true.
+    do
+        local cpu = createMachine({
+            [0] = 0x20, [1] = 0x02, -- JR NZ,+2
+            [2] = 0x3E, [3] = 0x11,
+            [4] = 0x3E, [5] = 0x22,
+        }, { AF = 0x0000 })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 12, "JR NZ taken T-states")
+        expectEqual(registers:get16("PC"), 4, "JR NZ target")
+        expectEqual(cpu:step(), 7, "LD A,n after taken JR")
+        expectEqual(registers:get8("A"), 0x22, "taken JR skips first load")
+
+        local notTaken = createMachine({
+            [0] = 0x20, [1] = 0x02, -- JR NZ,+2
+            [2] = 0x3E, [3] = 0x11,
+        }, { AF = 0x0040 })
+        expectEqual(notTaken:step(), 7, "JR NZ not taken T-states")
+        expectEqual(notTaken:getRegisters():get16("PC"), 2, "JR NZ not taken PC")
+    end
+
+    -- ADD HL,BC preserves S/Z/PV, updates H/C, and clears N.
+    do
+        local initialFlags = FLAG.S + FLAG.Z + FLAG.PV + FLAG.N
+        local cpu = createMachine({ [0] = 0x09 }, {
+            HL = 0x0FFF,
+            BC = 0x0001,
+            AF = initialFlags,
+        })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 11, "ADD HL,BC T-states")
+        expectEqual(registers:get16("HL"), 0x1000, "ADD HL,BC result")
+        expectEqual(registers:get8("F"), FLAG.S + FLAG.Z + FLAG.PV + FLAG.H,
+            "ADD HL,BC flags")
+    end
+
+    -- RST $38 pushes the byte after the opcode and jumps to the vector.
+    do
+        local cpu, memory = createMachine({ [0] = 0xFF })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 11, "RST $38 T-states")
+        expectEqual(registers:get16("PC"), 0x0038, "RST vector")
+        expectEqual(registers:get16("SP"), 0xDFEE, "RST stack pointer")
+        expectEqual(memory[0xDFEE], 1, "RST pushes return address")
+        expectEqual(memory[0xDFEF], 0, "RST pushes high return byte")
+    end
+
+    -- PC wraps at 16 bits when an immediate operand crosses $FFFF.
+    do
+        local cpu, memory = createMachine({
+            [0xFFFF] = 0x3E, -- LD A,n with opcode at $FFFF
+            [0x0000] = 0x66, -- operand wraps to $0000
+        }, { PC = 0xFFFF })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 7, "wrapped immediate load T-states")
+        expectEqual(registers:get8("A"), 0x66, "wrapped immediate operand")
+        expectEqual(registers:get16("PC"), 1, "PC wraps after operand fetch")
+    end
+
+    -- DI/EI update both interrupt flip-flops; interrupt servicing is separate.
+    do
+        local cpu = createMachine({ [0] = 0xFB, [1] = 0xF3 })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 4, "EI T-states")
+        expectEqual(registers.IFF1, true, "EI sets IFF1")
+        expectEqual(registers.IFF2, true, "EI sets IFF2")
+        expectEqual(cpu:step(), 4, "DI T-states")
+        expectEqual(registers.IFF1, false, "DI clears IFF1")
+        expectEqual(registers.IFF2, false, "DI clears IFF2")
+    end
+
+    -- runFor consumes whole instructions and can exceed the requested budget.
+    do
+        local cpu = createMachine({ [0] = 0x00, [1] = 0x00, [2] = 0x00 })
+        expectEqual(cpu:runFor(9), 12, "runFor rounds up to whole instructions")
+        expectEqual(cpu:getTotalTStates(), 12, "runFor total cycles")
+        expectEqual(cpu:getRegisters():get16("PC"), 3, "runFor PC")
+    end
+
+    -- Unsupported prefixes fail loudly instead of silently becoming NOP.
+    do
+        local cpu = createMachine({ [0] = 0xCB })
+        local ok, message = pcall(function()
+            cpu:step()
+        end)
+        expectEqual(ok, false, "unsupported CB prefix")
+        assert(string.find(tostring(message), "Unsupported Z80 opcode", 1, true) ~= nil,
+            "unsupported opcode error must identify the failure")
+    end
+
+    return true
+end
+
+return { run = run }
