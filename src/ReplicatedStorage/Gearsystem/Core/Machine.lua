@@ -37,18 +37,14 @@ local function copyState(state)
     return result
 end
 
-local function copyCartridgeMetadata(metadata)
+local function copySnapshotValue(value)
+    if type(value) ~= "table" then
+        return value
+    end
+
     local result = {}
-    for key, value in pairs(metadata) do
-        if type(value) == "table" then
-            local listCopy = {}
-            for index, item in pairs(value) do
-                listCopy[index] = item
-            end
-            result[key] = listCopy
-        else
-            result[key] = value
-        end
+    for key, nestedValue in pairs(value) do
+        result[key] = copySnapshotValue(nestedValue)
     end
     return result
 end
@@ -64,6 +60,11 @@ function Machine.new(romBytes, options)
 
     local self = setmetatable({}, Machine)
     self.cartridge = CartridgeHeader.inspect(romBytes)
+    self.cartridgeChecksum = CartridgeHeader.verifyChecksum(
+        romBytes,
+        self.cartridge,
+        "sega"
+    )
     self.ramFillValue = options.ramFillValue or 0
     self.memory = Memory.new(self.ramFillValue)
     self.mapper = SegaMapper.new(romBytes, {
@@ -157,7 +158,8 @@ function Machine:getSnapshot()
         cpuTotalTStates = self.cpu:getTotalTStates(),
         halted = self.cpu:isHalted(),
         q = self.cpu:getQ(),
-        cartridge = copyCartridgeMetadata(self.cartridge),
+        cartridge = copySnapshotValue(self.cartridge),
+        cartridgeChecksum = copySnapshotValue(self.cartridgeChecksum),
         registers = self.cpu:getRegisters():snapshot(),
         mapper = self.mapper:getSnapshot(),
         frameCount = self.vdp.frameCount,
