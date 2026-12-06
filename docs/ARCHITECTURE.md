@@ -5,7 +5,7 @@ Construir uma implementação Luau de um emulador Sega Master System para Roblox
 
 ## Camadas
 
-- Gearsystem Core (src/ReplicatedStorage/Gearsystem/Core): CPU Z80, barramento/memória, cartucho e mappers, VDP, PSG, FM/YM2413, interrupções e temporização.
+- Gearsystem Core (src/ReplicatedStorage/Gearsystem/Core): CPU Z80, barramento/memória, parser TMR SEGA de metadata de cartucho, mappers, VDP, PSG, FM/YM2413, interrupções e temporização.
 - Gearsystem World (src/ServerScriptService/Gearsystem/World): sessões por casa, seleção de jogos, slots P1/P2, transferência de liderança e espectadores.
 - Gearsystem Interface (src/StarterPlayer/StarterPlayerScripts/Gearsystem/Interface): biblioteca, menus, controles móveis, TV interna e telão externo.
 
@@ -149,7 +149,7 @@ Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, 
 
 ## Estado deste commit
 
-O núcleo possui RAM de trabalho, barramentos separados, mapper Sega com SRAM opcional, executor Z80 parcial com CB completo, mapa ED inteiro decodificado para perfil NMOS e uma primeira fatia DD/FD para IX/IY, VDP Mode 4 com relógio agregado NTSC/PAL, PSG SN76489 digital, joypads ativos-baixos e classe Machine integrada. Há testes sintéticos escritos para CPU, VDP, PSG, controles e integração, mas ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há compatibilidade comprovada com ROMs reais, VDP/CPU fiel a ciclos, áudio reproduzido na plataforma Roblox ou experiência jogável. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
+O núcleo possui RAM de trabalho, parser TMR SEGA não-invasivo para metadata de cartucho, barramentos separados, mapper Sega com SRAM opcional, executor Z80 parcial com CB completo, mapa ED inteiro decodificado para perfil NMOS e uma primeira fatia DD/FD para IX/IY, VDP Mode 4 com relógio agregado NTSC/PAL, PSG SN76489 digital, joypads ativos-baixos e classe Machine integrada. Há testes sintéticos escritos para CPU, VDP, PSG, controles e integração, mas ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há compatibilidade comprovada com ROMs reais, VDP/CPU fiel a ciclos, áudio reproduzido na plataforma Roblox ou experiência jogável. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
 
 ## Licenciamento
 
