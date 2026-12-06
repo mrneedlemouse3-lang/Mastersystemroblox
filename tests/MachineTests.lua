@@ -202,6 +202,35 @@ local function run()
             "machine reset restores system RAM access and contents")
     end
 
+    -- Optional cartridge SRAM is connected by the mapper and persists
+    -- across a machine reset. The onboard RAM is disabled while the $C000
+    -- cartridge SRAM window is selected, avoiding bus contention.
+    do
+        local machine = Machine.new(makeROM(), {
+            cartridgeRAMSize = 0x8000,
+            cartridgeRAMFillValue = 0xA5,
+            memoryControlValue = 0xBB,
+        })
+        expectEqual(machine.mapper:getCartridgeRAMSize(), 0x8000,
+            "machine configures 32 KiB cartridge SRAM")
+
+        machine.memoryBus:write(0xFFFC, 0x10)
+        expectEqual(machine.memoryBus:read(0xC000), 0xA5,
+            "machine exposes cartridge SRAM in work RAM window")
+        machine.memoryBus:write(0xC000, 0x5A)
+        expectEqual(machine.memoryBus:read(0xC000), 0x5A,
+            "machine reads back cartridge SRAM data")
+        expectEqual(machine.memory:read(0xC000), 0,
+            "cartridge SRAM write does not alter internal system RAM")
+
+        machine:reset()
+        expectEqual(machine.memoryControl:getValue(), 0xBB,
+            "machine reset restores RAM-disabled cartridge SRAM profile")
+        machine.memoryBus:write(0xFFFC, 0x10)
+        expectEqual(machine.memoryBus:read(0xC000), 0x5A,
+            "machine reset preserves cartridge SRAM contents")
+    end
+
     return true
 end
 
