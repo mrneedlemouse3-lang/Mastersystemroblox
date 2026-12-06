@@ -82,6 +82,51 @@ local function run()
             "reenabling RAM restores the previous contents")
     end
 
+    -- Cartridge SRAM overlays slot 2 and, when the internal RAM is
+    -- disabled by $3E, the C000-FFFF work-RAM window. The bus must not
+    -- double-write the onboard RAM while the cartridge SRAM overlay is active.
+    do
+        local sramMemory = Memory.new(0xCC)
+        local sramMapper = SegaMapper.new(makeBankTaggedROM(4), {
+            cartridgeRAMSize = 0x8000,
+            cartridgeRAMFillValue = 0xEE,
+        })
+        local sramControl = MemoryControl.new(0xBB) -- Disable onboard RAM.
+        local sramBus = Bus.new(sramMemory, sramMapper, sramControl)
+
+        sramBus:write(0xFFFC, 0x08)
+        expectEqual(sramBus:read(0x8000), 0xEE,
+            "bus routes slot 2 reads to cartridge SRAM")
+        sramBus:write(0x8000, 0xA5)
+        expectEqual(sramBus:read(0x8000), 0xA5,
+            "bus routes slot 2 writes to cartridge SRAM")
+
+        sramBus:write(0xFFFC, 0x0C)
+        expectEqual(sramBus:read(0x8000), 0xEE,
+            "bus selects second SRAM bank through bit 2")
+        sramBus:write(0x8000, 0x5A)
+        sramBus:write(0xFFFC, 0x08)
+        expectEqual(sramBus:read(0x8000), 0xA5,
+            "bus preserves first SRAM bank when switching")
+
+        -- $FFFC bit 4 maps the first SRAM bank over $C000-$FFFF. The
+        -- console's own RAM must be disabled by setting port $3E bit 4.
+        sramBus:write(0xFFFC, 0x10)
+        expectEqual(sramBus:read(0xC000), 0xEE,
+            "bus routes C000 reads to cartridge SRAM")
+        sramBus:write(0xC000, 0x5B)
+        expectEqual(sramBus:read(0xC000), 0x5B,
+            "bus routes C000 writes to cartridge SRAM")
+        expectEqual(sramMemory:read(0xC000), 0xCC,
+            "SRAM overlay does not also alter internal work RAM")
+
+        -- Disabling the cartridge returns the address to internal RAM,
+        -- provided the onboard RAM enable is set.
+        sramControl:write(0xAB)
+        expectEqual(sramBus:read(0xC000), 0xCC,
+            "disabled cartridge reveals the original system RAM")
+    end
+
     local noCartridgeBus = Bus.new(Memory.new(), nil)
     expectEqual(noCartridgeBus:read(0x0000), 0xFF, "empty cartridge window")
     expectEqual(noCartridgeBus:write(0x0000, 0x12), false, "write with no cartridge")
