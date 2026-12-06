@@ -213,8 +213,12 @@ local function run()
         })
         expectEqual(machine.mapper:getCartridgeRAMSize(), 0x8000,
             "machine configures 32 KiB cartridge SRAM")
+        expectEqual(machine:getSnapshot().mapper.cartridgeRAMSize, 0x8000,
+            "machine snapshot exposes cartridge SRAM capacity")
 
         machine.memoryBus:write(0xFFFC, 0x10)
+        expectEqual(machine:getSnapshot().mapper.systemRAMOverlayEnabled, true,
+            "machine snapshot reports C000 SRAM overlay")
         expectEqual(machine.memoryBus:read(0xC000), 0xA5,
             "machine exposes cartridge SRAM in work RAM window")
         machine.memoryBus:write(0xC000, 0x5A)
