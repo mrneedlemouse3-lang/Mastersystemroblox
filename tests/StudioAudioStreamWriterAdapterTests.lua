@@ -94,13 +94,13 @@ local function run()
     expectNear(writer.played[5], 0.3, 0.000001, "second deferred sample")
 
     -- Bounded queue drops the oldest sample so it does not add unbounded latency.
-    writer.capacity = 3
-    writer.buffered = 3
+    writer.capacity = 4
+    writer.buffered = 4
     accepted, stats = adapter:writeMonoSamples({ 0.4, 0.5, 0.6, 0.7, 0.8 })
     expectEqual(accepted, true, "overflowing batch is accepted")
     expectEqual(stats.pending, 4, "queue remains bounded")
     expectEqual(stats.dropped, 1, "oldest sample is dropped on overflow")
-    writer:consume(3)
+    writer:consume(4)
     flushed, written = adapter:flush()
     expectEqual(flushed, true, "bounded queue flushes")
     expectEqual(written, 4, "retained samples are written")
@@ -114,6 +114,7 @@ local function run()
     expectEqual(adapter:getSnapshot().samplesAccepted, beforeInvalid,
         "invalid batch does not partially enter the queue")
 
+    writer:consume(4)
     local clipped, clipStats = adapter:writeMonoSamples({ -2, 2 })
     expectEqual(clipped, true, "out-of-range samples are clipped")
     expectEqual(adapter:getSnapshot().samplesClipped, 2,
