@@ -6,11 +6,11 @@ Responsável pela emulação determinística do Master System.
 
 - Memory.lua: 8 KiB de RAM de trabalho em $C000-$DFFF, espelhada em $E000-$FFFF.
 - SegaMapper.lua: leitura de ROM por bancos de 16 KiB, com os primeiros 1 KiB fixos no banco 0 e registradores Sega em $FFFC-$FFFF.
-- Bus.lua: barramento de memória separado do espaço de I/O, que encaminha leituras da janela de cartucho e da RAM do sistema. Escritas nos registradores do mapper também permanecem visíveis na RAM espelhada.
-- IOPortBus.lua: espaço de I/O Z80 de 16 bits, com registro de handlers pelos 8 bits inferiores, leitura open-bus configurável e callbacks que recebem o endereço completo.
+- Bus.lua: barramento de memória separado do espaço de I/O, que encaminha leituras da janela de cartucho e da RAM do sistema. Escritas nos registradores do mapper também permanecem visíveis na RAM espelhada quando a RAM está habilitada; os bits de port $3E podem desabilitar o cartucho e a RAM interna.
+- MemoryControl.lua: registrador de habilitação $3E, ativo-baixo, com espelhos em portas pares $00-$3E; controla slot de cartucho, RAM interna e interface de joypads. Perfil inicial $AB simula o estado comum após o BIOS selecionar um cartucho; não simula a inicialização física com BIOS.\n- IOPortBus.lua: espaço de I/O Z80 de 16 bits, com registro de handlers pelos 8 bits inferiores, leitura open-bus configurável e callbacks que recebem o endereço completo.
 - VDP.lua: VDP SMS com 16 KiB VRAM, 32 bytes CRAM, registradores R0-R10, portas de dados/controle, renderização Mode 4, sprites, VINT/HINT e relógio agregado NTSC/PAL.
 - PSG.lua: PSG SN76489 determinístico com três canais de tom, ruído tonal/branco/periódico, escrita latch/data, atenuação, clock /16 e captura PCM mono opcional.
-- ControllerPorts.lua: dois joypads digitais ativos em nível baixo, portas $DC/$DD, controle TH via $3F e endereços espelhados SMS.
+- ControllerPorts.lua: dois joypads digitais ativos em nível baixo, portas $DC/$DD, controle TH via $3F, endereços espelhados SMS e bloqueio quando bit 2 de $3E desabilita o chip de controles.
 - Machine.lua: instancia CPU, RAM, mapper/cartucho, barramentos, VDP, PSG e controles; avança os dispositivos pelo total agregado de T-states de cada instrução.
 - Z80Registers.lua: pares primários/alternativos, IX/IY, SP/PC/WZ, I/R e estado IFF1/IFF2/IM.
 - Z80ALU.lua: helpers puros de 8 bits para aritmética, comparação e lógica, retornando resultado e flags.
@@ -108,9 +108,13 @@ O mixer é uma aproximação digital, não uma reprodução analógica calibrada
 
 A implementação atual cobre o joypad digital padrão e leitura básica dos níveis TH; Light Phaser, Sports Pad, reset físico, sinais de TR e protocolos avançados de periféricos ainda não estão modelados.
 
+## Registrador de habilitação de memória $3E
+
+`MemoryControl.lua` modela os bits ativos-baixos do registrador. O perfil inicial `0xAB` mantém o slot de cartucho, a RAM interna e o chip de controles habilitados e desliga BIOS, card e expansão ausentes. Este é o estado de execução após o caminho comum do BIOS carregar um cartucho, e não o valor de power-on da placa real. A porta é espelhada nos endereços pares $00-$3E. `Bus.lua` consulta o bit 6 antes de encaminhar leituras/escritas ao cartucho e o bit 4 antes de acessar a RAM; o bit 2 desativa leituras em $DC/$DD e escritas de controle $3F. VDP e PSG permanecem mapeados separadamente. BIOS real, slots de card/expansão e RAM de cartucho ainda não existem.
+
 ## Testes
 
-MachineTests cobre a montagem do console completo, CPU escrevendo no VDP/PSG, sincronização de relógios, reset de componentes, perfil PAL/SMS1, VINT na CPU, amostras PCM e leitura de controles. PSGTests cobre protocolo latch/data, frequência/volume, ruído e LFSR, divisor de clock, mixer, captura PCM e overflow do buffer. ControllerPortsTests cobre estados ativos-baixos, P1/P2, espelhos $DC/$DD/$3F e linhas TH. VDPTests cobre VRAM/CRAM, protocolo de portas, status/IRQ, escrita via CPU, renderização de fundo Mode 4 e sprites: SAT/terminador, 8×8 e 8×16, zoom, shift, limite de oito, overflow, colisão e composição por prioridade. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
+MemoryControlTests verifica bits ativos-baixos, perfil inicial, espelhos e reset. BusTests verifica o bloqueio independente de cartucho e RAM, inclusive o efeito sobre escritas nos registradores do mapper. MachineTests cobre a montagem do console completo, CPU escrevendo no VDP/PSG, sincronização de relógios, reset de componentes, perfil PAL/SMS1, VINT na CPU, amostras PCM, leitura de controles e gating de cartucho/RAM/joypads por $3E. PSGTests cobre protocolo latch/data, frequência/volume, ruído e LFSR, divisor de clock, mixer, captura PCM e overflow do buffer. ControllerPortsTests cobre estados ativos-baixos, P1/P2, espelhos $DC/$DD/$3F e linhas TH. VDPTests cobre VRAM/CRAM, protocolo de portas, status/IRQ, escrita via CPU, renderização de fundo Mode 4 e sprites: SAT/terminador, 8×8 e 8×16, zoom, shift, limite de oito, overflow, colisão e composição por prioridade. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
 
 ## Próximos componentes
 
@@ -126,13 +130,13 @@ Nenhum componente de hardware é considerado completo até possuir testes de ins
 
 ## Máquina SMS integrada
 
-`Machine.new(romBytes, options)` cria uma instância independente com RAM, mapper Sega, barramentos, VDP, PSG, controles e CPU Z80. Opções atuais: `region = "ntsc" | "pal"`, `hardwareProfile = "sms1" | "sms2"`, `ramFillValue`, `unmappedIOValue`, `sampleRate`, `sampleBufferCapacity` e estado inicial opcional em `cpuState`.
+`Machine.new(romBytes, options)` cria uma instância independente com RAM, mapper Sega, MemoryControl $3E, barramentos, VDP, PSG, controles e CPU Z80. Opções atuais: `region = "ntsc" | "pal"`, `hardwareProfile = "sms1" | "sms2"`, `memoryControlValue` (padrão $AB para cartucho direto sem BIOS), `ramFillValue`, `unmappedIOValue`, `sampleRate`, `sampleBufferCapacity` e estado inicial opcional em `cpuState`.
 
 - `step()` executa uma instrução Z80 completa ou acknowledge, avança VDP e PSG pelo total agregado de T-states e sincroniza a linha INT.
 - `runFor(tStateBudget)` executa instruções inteiras até atingir ou ultrapassar o orçamento, avançando CPU e dispositivos em conjunto.
-- `reset(cpuState?)` restaura CPU, VDP, PSG, controles, mapper, RAM e relógio sem perder os mapeamentos de I/O.
+- `reset(cpuState?)` restaura CPU, VDP, PSG, controles, MemoryControl, mapper, RAM e relógio sem perder os mapeamentos de I/O.
 - `drainAudioSamples(maxSamples?)` retira amostras PCM mono se `sampleRate` foi configurado; `setControllerButton(player, button, pressed)` encaminha uma entrada de joypad.
 - `getVideoFrame()` retorna o frame de índices de paleta Mode 4 e a máscara de prioridade, sem dependência de EditableImage/Color3.
 - `getSnapshot()` fornece relógios, registradores, vídeo, áudio e controles para diagnóstico.
 
-A máquina integra os dispositivos no nível de instruções, não de M-cycles: uma escrita em I/O é aplicada durante `Z80CPU:step()`, e os relógios de VDP/PSG avançam pelo total agregado após a instrução. Não há ainda espera de barramento, memory control ports, áudio analógico nem apresentação em EditableImage/Roblox.
+A máquina integra os dispositivos no nível de instruções, não de M-cycles: uma escrita em I/O é aplicada durante `Z80CPU:step()`, e os relógios de VDP/PSG avançam pelo total agregado após a instrução. Ainda não há BIOS ou slots card/expansão reais, RAM de cartucho, espera de barramento, áudio analógico nem apresentação em EditableImage/Roblox.
