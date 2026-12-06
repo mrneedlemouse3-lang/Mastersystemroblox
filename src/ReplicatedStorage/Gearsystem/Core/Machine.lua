@@ -16,6 +16,7 @@ local Core = script.Parent
 local Memory = require(Core:WaitForChild("Memory"))
 local SegaMapper = require(Core:WaitForChild("SegaMapper"))
 local Bus = require(Core:WaitForChild("Bus"))
+local MemoryControl = require(Core:WaitForChild("MemoryControl"))
 local IOPortBus = require(Core:WaitForChild("IOPortBus"))
 local VDP = require(Core:WaitForChild("VDP"))
 local PSG = require(Core:WaitForChild("PSG"))
@@ -47,8 +48,10 @@ function Machine.new(romBytes, options)
     self.ramFillValue = options.ramFillValue or 0
     self.memory = Memory.new(self.ramFillValue)
     self.mapper = SegaMapper.new(romBytes)
-    self.memoryBus = Bus.new(self.memory, self.mapper)
+    self.memoryControl = MemoryControl.new(options.memoryControlValue)
+    self.memoryBus = Bus.new(self.memory, self.mapper, self.memoryControl)
     self.ioBus = IOPortBus.new(options.unmappedIOValue)
+    self.memoryControl:mapToIOBus(self.ioBus)
     self.vdp = VDP.new({
         hardwareProfile = options.hardwareProfile or "sms2",
         region = options.region or "ntsc",
@@ -60,7 +63,7 @@ function Machine.new(romBytes, options)
         sampleBufferCapacity = options.sampleBufferCapacity,
     })
     self.psg:mapToIOBus(self.ioBus)
-    self.controllers = ControllerPorts.new()
+    self.controllers = ControllerPorts.new(self.memoryControl)
     self.controllers:mapToIOBus(self.ioBus)
 
     self.initialCPUState = copyState(options.cpuState)
@@ -96,6 +99,7 @@ function Machine:reset(cpuState)
     end
 
     self.memory:reset(self.ramFillValue)
+    self.memoryControl:reset()
     self.mapper:reset()
     self.vdp:reset()
     self.psg:reset()
@@ -137,6 +141,7 @@ function Machine:getSnapshot()
         interruptLineAsserted = self.cpu:isINTLineAsserted(),
         vdp = self.vdp:getSnapshot(),
         psg = self.psg:getSnapshot(),
+        memoryControl = self.memoryControl:getSnapshot(),
         controllers = self.controllers:getSnapshot(),
     }
 end
