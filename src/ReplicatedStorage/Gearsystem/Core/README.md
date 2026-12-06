@@ -93,11 +93,11 @@ Ainda faltam modos de 224/240 linhas, timing HCounter/ciclo-a-ciclo, wait states
 ## PSG SN76489
 
 `PSG.lua` implementa o modelo determinístico de quatro canais do Master System:
-- Três geradores de onda quadrada com divisor de 10 bits; o valor zero representa período 1024. A frequência idealizada é aproximadamente 3.579.545/(32×divisor) Hz.
+- Três geradores de tom com divisor de 10 bits; no modelo SMS, valores 0 e 1 mantêm a saída em nível alto (comportamento útil para playback PCM). Para divisores 2–1023, a frequência nominal é clock/(32×divisor), com clock de 3.579.545 Hz em NTSC e 3.546.893 Hz em PAL.
 - Um canal de ruído que seleciona três divisores fixos ou o clock do terceiro tom. O registrador de ruído seleciona ruído branco ou a sequência periódica do SN76489.
 - Escrita latch/data compatível com `%1cctdddd` e `%0-DDDDDD`; a seleção de registrador permanece ativa após bytes de continuação e os nibbles de tom são aplicados imediatamente.
 - Quatro atenuadores de 4 bits: 0 é volume máximo e 15 é silêncio. A tabela de mixagem usa degraus aproximados de 2 dB, normalizados para mono.
-- O clock de entrada é derivado dos T-states por um divisor interno de 16. O LFSR SMS é modelado com 16 bits e taps 0/3; variantes SG-1000/15-bit não são selecionadas por este modelo.
+- O clock de entrada é derivado dos T-states por um divisor interno de 16, e a frequência de entrada acompanha a região NTSC/PAL da máquina. O LFSR SMS é modelado com 16 bits e taps 0/3; variantes SG-1000/15-bit não são selecionadas por este modelo.
 - `advanceTStates()` avança o relógio sem dependência Roblox. `getMonoSample()` devolve a mistura normalizada atual. Se `sampleRate` for configurado, amostras mono são capturadas num buffer circular limitado e podem ser retiradas por `drainSamples()`.
 
 O mixer é uma aproximação digital, não uma reprodução analógica calibrada. A chamada CPU→PSG ocorre durante a execução da instrução, mas o scheduler atual avança o PSG apenas depois da instrução inteira; a ordem exata do write no ciclo de I/O, aliasing, filtros/nível DC e pequenas diferenças de silício continuam pendentes. O buffer de amostras é uma saída PCM lógica, ainda sem ponte para a API de áudio do Roblox.
