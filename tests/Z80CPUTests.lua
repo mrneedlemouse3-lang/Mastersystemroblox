@@ -242,6 +242,49 @@ local function run()
         expectEqual(registers:get16("PC"), 1, "PC wraps after operand fetch")
     end
 
+
+    -- DAA corrects a packed-BCD result after 0x15 + 0x27 = 0x3C.
+    do
+        local cpu = createMachine({ [0] = 0x27 }, { AF = 0x3C00 + FLAG.H })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 4, "DAA T-states")
+        expectEqual(registers:get8("A"), 0x42, "DAA packed-BCD result")
+        expectEqual(bit32.band(registers:get8("F"), FLAG.H), FLAG.H,
+            "DAA half-carry transition")
+        expectEqual(bit32.band(registers:get8("F"), FLAG.N), 0,
+            "DAA clears N after addition")
+    end
+
+    -- DAA in subtraction mode applies the correction without clearing N.
+    do
+        local cpu = createMachine({ [0] = 0x27 }, { AF = 0x0B00 + FLAG.N + FLAG.H })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 4, "DAA subtraction T-states")
+        expectEqual(registers:get8("A"), 0x05, "DAA subtraction result")
+        expectEqual(bit32.band(registers:get8("F"), FLAG.N), FLAG.N,
+            "DAA preserves N in subtraction mode")
+    end
+
+    -- RLCA/RRCA/RLA/RRA rotate A and preserve S/Z/PV while clearing H/N.
+    do
+        local cases = {
+            { opcode = 0x07, expectedA = 0x03, expectedCarry = FLAG.C, name = "RLCA" },
+            { opcode = 0x0F, expectedA = 0xC0, expectedCarry = FLAG.C, name = "RRCA" },
+            { opcode = 0x17, expectedA = 0x02, expectedCarry = FLAG.C, name = "RLA" },
+            { opcode = 0x1F, expectedA = 0xC0, expectedCarry = FLAG.C, name = "RRA" },
+        }
+        for _, case in ipairs(cases) do
+            local initialFlags = FLAG.S + FLAG.Z + FLAG.PV + FLAG.H + FLAG.N + FLAG.C
+            local cpu = createMachine({ [0] = case.opcode }, { AF = 0x81 * 0x100 + initialFlags })
+            local registers = cpu:getRegisters()
+            expectEqual(cpu:step(), 4, case.name .. " T-states")
+            expectEqual(registers:get8("A"), case.expectedA, case.name .. " result")
+            local expectedFlags = FLAG.S + FLAG.Z + FLAG.PV + case.expectedCarry
+            expectedFlags = bit32.bor(expectedFlags, bit32.band(case.expectedA, FLAG.X + FLAG.Y))
+            expectEqual(registers:get8("F"), expectedFlags, case.name .. " flags")
+        end
+    end
+
     -- DI/EI update both interrupt flip-flops; interrupt servicing is separate.
     do
         local cpu = createMachine({ [0] = 0xFB, [1] = 0xF3 })
