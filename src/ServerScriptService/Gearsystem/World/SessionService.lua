@@ -189,6 +189,18 @@ function SessionService:_handleInput(
     -- house permission for every controller update, not just at join time.
     local house = self:_getHouse(houseId)
     if house == nil or not self:_canAccessHouse(player, house) then
+        -- A held direction/action must not remain stuck on other clients after
+        -- the controller leaves the permitted area. Publish a fresh snapshot
+        -- so every local router releases this player's physical pad.
+        local released, changed, snapshot = self.sessionManager:releaseUserInputs(
+            houseId, player.UserId
+        )
+        if released and changed then
+            self:_emitHouse(houseId, {
+                eventType = "controller_reset",
+                snapshot = snapshot,
+            })
+        end
         self:_sendResult(
             player, "input", false, "not_allowed_to_control_from_here"
         )
