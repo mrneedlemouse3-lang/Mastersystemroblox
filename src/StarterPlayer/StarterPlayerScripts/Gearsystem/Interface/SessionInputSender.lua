@@ -127,11 +127,39 @@ function SessionInputSender.new(options)
     self.playerSlot = nil
     self.inputEpoch = nil
     self.lastSequence = -1
+    self.serverSequence = -1
+    self.serverInputStates = newInputState()
+    self.pendingInputs = {}
     self.inputStates = newInputState()
     self.active = false
     self.destroyed = false
     self.lastError = nil
     return self
+end
+
+function SessionInputSender:_rebuildInputState()
+    self.inputStates = copyInputState(self.serverInputStates)
+    for _, pending in ipairs(self.pendingInputs) do
+        self.inputStates[pending.button] = pending.pressed
+    end
+end
+
+function SessionInputSender:_reconcileServerState(sequence, state)
+    if sequence >= self.serverSequence then
+        self.serverSequence = sequence
+        self.serverInputStates = copyInputState(state)
+
+        local pending = {}
+        for _, item in ipairs(self.pendingInputs) do
+            if item.sequence > sequence then
+                table.insert(pending, item)
+            end
+        end
+        self.pendingInputs = pending
+    end
+
+    self.lastSequence = math.max(self.lastSequence, sequence)
+    self:_rebuildInputState()
 end
 
 function SessionInputSender:applySnapshot(snapshot)
@@ -176,6 +204,9 @@ function SessionInputSender:applySnapshot(snapshot)
         self.playerSlot = nil
         self.inputEpoch = nil
         self.lastSequence = -1
+        self.serverSequence = -1
+        self.serverInputStates = newInputState()
+        self.pendingInputs = {}
         self.inputStates = newInputState()
         self.active = false
     else
@@ -184,10 +215,12 @@ function SessionInputSender:applySnapshot(snapshot)
             and self.inputEpoch == newEpoch
         if not sameInputEpoch then
             self.lastSequence = snapshotSequence
-            self.inputStates = copyInputState(snapshotInputState)
-        elseif snapshotSequence >= self.lastSequence then
-            self.lastSequence = snapshotSequence
-            self.inputStates = copyInputState(snapshotInputState)
+            self.serverSequence = snapshotSequence
+            self.serverInputStates = copyInputState(snapshotInputState)
+            self.pendingInputs = {}
+            self:_rebuildInputState()
+        else
+            self:_reconcileServerState(snapshotSequence, snapshotInputState)
         end
 
         -- A same-epoch P2 -> P1 promotion preserves the running sequence.
@@ -238,8 +271,18 @@ function SessionInputSender:applyServerInput(input)
         return false, "stale_input_sequence"
     end
 
+    self.serverSequence = math.max(self.serverSequence, input.sequence)
+    self.serverInputStates[input.button] = input.pressed
     self.lastSequence = math.max(self.lastSequence, input.sequence)
-    self.inputStates[input.button] = input.pressed
+
+    local pending = {}
+    for _, item in ipairs(self.pendingInputs) do
+        if item.sequence > self.serverSequence then
+            table.insert(pending, item)
+        end
+    end
+    self.pendingInputs = pending
+    self:_rebuildInputState()
     self.lastError = nil
     return true, true
 end
@@ -269,6 +312,9 @@ function SessionInputSender:applyUpdate(houseId, eventData, snapshot)
         self.playerSlot = nil
         self.inputEpoch = nil
         self.lastSequence = -1
+        self.serverSequence = -1
+        self.serverInputStates = newInputState()
+        self.pendingInputs = {}
         self.inputStates = newInputState()
         self.active = false
         return true
@@ -325,7 +371,12 @@ function SessionInputSender:setButton(button, pressed)
     end
 
     self.lastSequence = sequence
-    self.inputStates[button] = pressed
+    table.insert(self.pendingInputs, {
+        sequence = sequence,
+        button = button,
+        pressed = pressed,
+    })
+    self:_rebuildInputState()
     self.lastError = nil
     return true, sequence
 end
@@ -342,6 +393,8 @@ function SessionInputSender:handleRequestResult(operation, succeeded, value)
         return true
     end
     self.lastError = type(value) == "string" and value or "input_rejected"
+    self.pendingInputs = {}
+    self:_rebuildInputState()
     return false, self.lastError
 end
 
@@ -357,6 +410,9 @@ function SessionInputSender:clear()
     self.playerSlot = nil
     self.inputEpoch = nil
     self.lastSequence = -1
+    self.serverSequence = -1
+    self.serverInputStates = newInputState()
+    self.pendingInputs = {}
     self.inputStates = newInputState()
     self.active = false
     self.lastError = nil
@@ -372,6 +428,8 @@ function SessionInputSender:getSnapshot()
         playerSlot = self.playerSlot,
         inputEpoch = self.inputEpoch,
         lastSequence = self.lastSequence,
+        serverSequence = self.serverSequence,
+        pendingInputCount = #self.pendingInputs,
         inputState = copyInputState(self.inputStates),
         active = self.active,
         lastError = self.lastError,
