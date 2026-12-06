@@ -34,7 +34,7 @@ Z80CPU executa um subconjunto de instruções base, incluindo:
 - INC/DEC de registradores de 8 e 16 bits e ADD HL,rr.
 - ADD/ADC/SUB/SBC/AND/XOR/OR/CP com registrador, (HL) ou imediato.
 - JR, JR cc, DJNZ, JP, JP cc, CALL, CALL cc, RET, RET cc e RST.
-- PUSH/POP BC, DE, HL e AF; EX AF,AF', EXX, EX DE,HL, LD SP,HL e JP (HL). Os prefixos DD/FD também incluem PUSH/POP IX/IY, EX (SP),IX/IY, LD SP,IX/IY e JP (IX/IY).
+- PUSH/POP BC, DE, HL e AF; EX AF,AF', EXX, EX DE,HL, EX (SP),HL, LD SP,HL e JP (HL). Os prefixos DD/FD também incluem PUSH/POP IX/IY, EX (SP),IX/IY, LD SP,IX/IY e JP (IX/IY).
 - CPL, SCF, CCF, DAA, rotações do acumulador RLCA/RRCA/RLA/RRA e prefixo CB: RLC/RRC/RL/RR/SLA/SRA/SLL/SRL, BIT, RES e SET.
 - IN A,(n), OUT (n),A, IN r,(C), IN (C), OUT (C),r e OUT (C),0; ED inclui ADC/SBC HL,rr, LD (nn),rr/LD rr,(nn), NEG, RETN/RETI, LD I/R, LD A,I/R, RRD/RLD, LDI/LDD/LDIR/LDDR, CPI/CPD/CPIR/CPDR, INI/IND/INIR/INDR, OUTI/OUTD/OTIR/OTDR e IM 0/1/2. DD/FD incluem IX/IY byte/pair operations, indexed `(IX+d)/(IY+d)` loads, stores, ALU, INC/DEC, DDCB/FDCB bit operations, plus prefix-ignore/chain behavior.
 
