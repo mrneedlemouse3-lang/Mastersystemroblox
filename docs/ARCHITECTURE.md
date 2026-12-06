@@ -44,8 +44,8 @@ O I/O bus permite mapear dispositivos por endereço de 8 bits, mantendo o endere
 |---|---|---|
 | $3E | saída | Memory Enables / controle de memória |
 | $3F | saída | Controle das portas de joystick |
-| $7E | entrada | Contador vertical / Gun Spot |
-| $7F | entrada/saída | H-counter / escrita no PSG |
+| $7E | entrada | Gun Spot vertical |
+| $7F | entrada/saída | Gun Spot horizontal / escrita no PSG |
 | $BE | entrada/saída | Dados do VDP |
 | $BF | entrada/saída | Controle/status do VDP |
 | $DC | entrada | Controle 1 |
