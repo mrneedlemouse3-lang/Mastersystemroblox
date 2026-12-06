@@ -1,0 +1,263 @@
+-- Server-side adapter between Roblox RemoteEvents and SessionManager.
+-- House records and access checks are supplied by trusted server code. Clients
+-- never submit a UserId or game player-count; those values come from Player
+-- and the server-owned game catalog, respectively.
+
+local World = script.Parent
+local SessionManager = require(World:WaitForChild("SessionManager"))
+
+local SessionService = {}
+SessionService.__index = SessionService
+
+local REQUIRED_REMOTES = {
+    "StartSession",
+    "JoinPlayer2",
+    "WatchHouse",
+    "SubmitInput",
+    "LeaveSession",
+    "SessionUpdate",
+    "RequestResult",
+}
+
+local function isRemoteSignal(remote)
+    return remote ~= nil
+        and remote.OnServerEvent ~= nil
+        and type(remote.OnServerEvent.Connect) == "function"
+        and type(remote.FireClient) == "function"
+end
+
+function SessionService.new(options)
+    assert(type(options) == "table", "Session service options are required")
+    assert(options.players ~= nil
+        and type(options.players.GetPlayerByUserId) == "function"
+        and type(options.players.GetPlayers) == "function",
+        "Roblox Players service is required")
+    assert(type(options.resolveHouse) == "function",
+        "Server house resolver is required")
+    assert(type(options.resolveGame) == "function",
+        "Server game catalog resolver is required")
+    assert(type(options.canAccessHouse) == "function",
+        "Server house access/proximity check is required")
+    assert(type(options.remotes) == "table", "Session remotes are required")
+
+    for _, remoteName in ipairs(REQUIRED_REMOTES) do
+        assert(isRemoteSignal(options.remotes[remoteName]),
+            "Missing or invalid session remote: " .. remoteName)
+    end
+
+    local self = setmetatable({}, SessionService)
+    self.players = options.players
+    self.resolveHouse = options.resolveHouse
+    self.resolveGame = options.resolveGame
+    self.canAccessHouse = options.canAccessHouse
+    self.remotes = options.remotes
+    self.connections = {}
+    self.started = false
+
+    self.sessionManager = SessionManager.new({
+        isHouseOwner = function(houseId, userId)
+            local player = self:_getPlayer(userId)
+            local house = self:_getHouse(houseId)
+            return player ~= nil
+                and house ~= nil
+                and house.ownerUserId == userId
+                and self:_canAccessHouse(player, house)
+        end,
+        resolveGame = self.resolveGame,
+        canJoinPlayer2 = function(houseId, userId)
+            local player = self:_getPlayer(userId)
+            local house = self:_getHouse(houseId)
+            return player ~= nil and house ~= nil
+                and self:_canAccessHouse(player, house)
+        end,
+        canWatchHouse = function(houseId, userId)
+            local player = self:_getPlayer(userId)
+            local house = self:_getHouse(houseId)
+            return player ~= nil and house ~= nil
+                and self:_canAccessHouse(player, house)
+        end,
+    })
+
+    return self
+end
+
+function SessionService:_getPlayer(userId)
+    local ok, player = pcall(function()
+        return self.players:GetPlayerByUserId(userId)
+    end)
+    if not ok then
+        return nil
+    end
+    return player
+end
+
+function SessionService:_getHouse(houseId)
+    if type(houseId) ~= "string" then
+        return nil
+    end
+    local ok, house = pcall(self.resolveHouse, houseId)
+    if not ok or type(house) ~= "table" or house.id ~= houseId then
+        return nil
+    end
+    return house
+end
+
+function SessionService:_canAccessHouse(player, house)
+    local ok, allowed = pcall(self.canAccessHouse, player, house)
+    return ok and allowed == true
+end
+
+function SessionService:_connect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(self.connections, connection)
+end
+
+function SessionService:_sendResult(player, operation, succeeded, value)
+    pcall(function()
+        self.remotes.RequestResult:FireClient(
+            player, operation, succeeded, value
+        )
+    end)
+end
+
+function SessionService:_emitHouse(houseId, eventData)
+    local snapshot = self.sessionManager:getSnapshot(houseId)
+    local house = self:_getHouse(houseId)
+    local ok, recipients = pcall(function()
+        return self.players:GetPlayers()
+    end)
+    if not ok or type(recipients) ~= "table" then
+        return
+    end
+
+    for _, recipient in ipairs(recipients) do
+        local role = self.sessionManager:getRole(houseId, recipient.UserId)
+        local canWatch = house ~= nil and self:_canAccessHouse(recipient, house)
+        if role ~= nil or canWatch then
+            pcall(function()
+                self.remotes.SessionUpdate:FireClient(
+                    recipient, houseId, eventData, snapshot
+                )
+            end)
+        end
+    end
+end
+
+function SessionService:_handleStart(player, houseId, gameId)
+    local succeeded, result = self.sessionManager:startSession(
+        houseId, player.UserId, gameId
+    )
+    if succeeded then
+        self:_emitHouse(houseId, {
+            eventType = "session_started",
+            snapshot = result,
+        })
+    end
+    self:_sendResult(player, "start", succeeded, result)
+end
+
+function SessionService:_handleJoinPlayer2(player, houseId)
+    local succeeded, result = self.sessionManager:joinPlayer2(
+        houseId, player.UserId
+    )
+    if succeeded then
+        self:_emitHouse(houseId, {
+            eventType = "player2_joined",
+            snapshot = result,
+        })
+    end
+    self:_sendResult(player, "join_player2", succeeded, result)
+end
+
+function SessionService:_handleWatch(player, houseId)
+    local succeeded, result = self.sessionManager:addSpectator(
+        houseId, player.UserId
+    )
+    if succeeded then
+        self:_emitHouse(houseId, {
+            eventType = "spectator_joined",
+            snapshot = result,
+        })
+    end
+    self:_sendResult(player, "watch", succeeded, result)
+end
+
+function SessionService:_handleInput(
+    player, houseId, inputEpoch, sequence, button, pressed
+)
+    local succeeded, result = self.sessionManager:submitInput(
+        houseId, player.UserId, inputEpoch, sequence, button, pressed
+    )
+    if succeeded then
+        self:_emitHouse(houseId, {
+            eventType = "input",
+            input = result,
+        })
+    else
+        self:_sendResult(player, "input", false, result)
+    end
+end
+
+function SessionService:_handleLeave(player, houseId)
+    local succeeded, result = self.sessionManager:leave(
+        houseId, player.UserId
+    )
+    if succeeded then
+        self:_emitHouse(houseId, result)
+    end
+    self:_sendResult(player, "leave", succeeded, result)
+end
+
+function SessionService:_handlePlayerRemoving(player)
+    local succeeded, changes = self.sessionManager:removeUserFromAllSessions(
+        player.UserId
+    )
+    if not succeeded then
+        return
+    end
+
+    for _, change in ipairs(changes) do
+        self:_emitHouse(change.houseId, change.event)
+    end
+end
+
+function SessionService:start()
+    if self.started then
+        return false, "already_started"
+    end
+
+    self.started = true
+    self:_connect(self.remotes.StartSession.OnServerEvent, function(...)
+        self:_handleStart(...)
+    end)
+    self:_connect(self.remotes.JoinPlayer2.OnServerEvent, function(...)
+        self:_handleJoinPlayer2(...)
+    end)
+    self:_connect(self.remotes.WatchHouse.OnServerEvent, function(...)
+        self:_handleWatch(...)
+    end)
+    self:_connect(self.remotes.SubmitInput.OnServerEvent, function(...)
+        self:_handleInput(...)
+    end)
+    self:_connect(self.remotes.LeaveSession.OnServerEvent, function(...)
+        self:_handleLeave(...)
+    end)
+    self:_connect(self.players.PlayerRemoving, function(player)
+        self:_handlePlayerRemoving(player)
+    end)
+
+    return true
+end
+
+function SessionService:stop()
+    for _, connection in ipairs(self.connections) do
+        pcall(function()
+            connection:Disconnect()
+        end)
+    end
+    table.clear(self.connections)
+    self.started = false
+    return true
+end
+
+return SessionService

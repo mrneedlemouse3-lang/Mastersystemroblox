@@ -15,6 +15,7 @@ local testModules = {
     "Z80ALUTests",
     "Z80RegistersTests",
     "WorldSessionTests",
+    "WorldSessionServiceTests",
     "Z80CPUTests",
 }
 

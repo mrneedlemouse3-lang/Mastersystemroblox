@@ -1,0 +1,256 @@
+-- Tests the RemoteEvent adapter with controlled Roblox-service doubles.
+local SessionService = require(game:GetService("ServerScriptService")
+    :WaitForChild("Gearsystem")
+    :WaitForChild("World")
+    :WaitForChild("SessionService"))
+
+local function expectEqual(actual, expected, label)
+    assert(actual == expected, string.format(
+        "%s: expected %s, got %s",
+        label, tostring(expected), tostring(actual)
+    ))
+end
+
+local function newSignal()
+    local signal = { listeners = {} }
+
+    function signal:Connect(callback)
+        local connection = {
+            callback = callback,
+            connected = true,
+        }
+        table.insert(self.listeners, connection)
+        function connection:Disconnect()
+            self.connected = false
+        end
+        return connection
+    end
+
+    function signal:Fire(...)
+        for _, connection in ipairs(self.listeners) do
+            if connection.connected then
+                connection.callback(...)
+            end
+        end
+    end
+
+    return signal
+end
+
+local function newRemote()
+    local remote = {
+        OnServerEvent = newSignal(),
+        deliveries = {},
+    }
+
+    function remote:FireClient(player, ...)
+        table.insert(self.deliveries, {
+            player = player,
+            arguments = { ... },
+        })
+    end
+
+    function remote:fireServer(...)
+        self.OnServerEvent:Fire(...)
+    end
+
+    return remote
+end
+
+local function newPlayers(playerList)
+    local byUserId = {}
+    for _, player in ipairs(playerList) do
+        byUserId[player.UserId] = player
+    end
+
+    local players = {
+        PlayerRemoving = newSignal(),
+        currentPlayers = playerList,
+    }
+
+    function players:GetPlayerByUserId(userId)
+        return byUserId[userId]
+    end
+
+    function players:GetPlayers()
+        return self.currentPlayers
+    end
+
+    function players:remove(player)
+        byUserId[player.UserId] = nil
+        for index, current in ipairs(self.currentPlayers) do
+            if current == player then
+                table.remove(self.currentPlayers, index)
+                break
+            end
+        end
+        self.PlayerRemoving:Fire(player)
+    end
+
+    return players
+end
+
+local function lastDelivery(remote, player)
+    for index = #remote.deliveries, 1, -1 do
+        local delivery = remote.deliveries[index]
+        if delivery.player == player then
+            return delivery
+        end
+    end
+    return nil
+end
+
+local function run()
+    local owner = { UserId = 101 }
+    local player2 = { UserId = 202 }
+    local spectator = { UserId = 303 }
+    local outsider = { UserId = 999 }
+    local secondOwner = { UserId = 111 }
+
+    local players = newPlayers({
+        owner,
+        player2,
+        spectator,
+        outsider,
+        secondOwner,
+    })
+
+    local houses = {
+        ["house-one"] = {
+            id = "house-one",
+            ownerUserId = owner.UserId,
+            access = {
+                [owner.UserId] = true,
+                [player2.UserId] = true,
+                [spectator.UserId] = true,
+            },
+        },
+        ["house-two"] = {
+            id = "house-two",
+            ownerUserId = secondOwner.UserId,
+            access = {
+                [secondOwner.UserId] = true,
+                [player2.UserId] = true,
+            },
+        },
+    }
+
+    local games = {
+        duo = {
+            gameId = "duo",
+            title = "Two Player Test",
+            playerCount = 2,
+        },
+    }
+
+    local remotes = {
+        StartSession = newRemote(),
+        JoinPlayer2 = newRemote(),
+        WatchHouse = newRemote(),
+        SubmitInput = newRemote(),
+        LeaveSession = newRemote(),
+        SessionUpdate = newRemote(),
+        RequestResult = newRemote(),
+    }
+
+    local service = SessionService.new({
+        players = players,
+        remotes = remotes,
+        resolveHouse = function(houseId)
+            return houses[houseId]
+        end,
+        resolveGame = function(gameId)
+            return games[gameId]
+        end,
+        -- Production supplies a server-owned ownership/distance check.
+        canAccessHouse = function(player, house)
+            return house.access[player.UserId] == true
+        end,
+    })
+
+    local started, reason = service:start()
+    expectEqual(started, true, "service starts")
+    started, reason = service:start()
+    expectEqual(started, false, "service start is idempotent")
+    expectEqual(reason, "already_started", "second start rejection")
+
+    remotes.StartSession:fireServer(outsider, "house-one", "duo")
+    local feedback = lastDelivery(remotes.RequestResult, outsider)
+    expectEqual(feedback.arguments[1], "start", "denied start operation")
+    expectEqual(feedback.arguments[2], false, "outsider cannot start a house")
+    expectEqual(feedback.arguments[3], "not_house_owner",
+        "outsider receives owner rejection")
+
+    remotes.StartSession:fireServer(owner, "house-one", "duo")
+    local snapshot = service.sessionManager:getSnapshot("house-one")
+    expectEqual(snapshot.p1UserId, owner.UserId,
+        "authenticated Player becomes P1")
+    local startResult = lastDelivery(remotes.RequestResult, owner)
+    expectEqual(startResult.arguments[2], true, "owner start succeeds")
+
+    local update = lastDelivery(remotes.SessionUpdate, owner)
+    expectEqual(update.arguments[1], "house-one", "session update house id")
+    expectEqual(update.arguments[2].eventType, "session_started",
+        "session start is broadcast")
+    expectEqual(lastDelivery(remotes.SessionUpdate, player2) ~= nil, true,
+        "only house-accessible visitors receive updates")
+    expectEqual(lastDelivery(remotes.SessionUpdate, spectator) ~= nil, true,
+        "accessible spectator candidate receives updates")
+    expectEqual(lastDelivery(remotes.SessionUpdate, outsider), nil,
+        "outsider receives no house state")
+
+    remotes.WatchHouse:fireServer(spectator, "house-one")
+    expectEqual(service.sessionManager:getRole("house-one", spectator.UserId),
+        "spectator", "watch request records spectator role")
+
+    remotes.JoinPlayer2:fireServer(player2, "house-one")
+    snapshot = service.sessionManager:getSnapshot("house-one")
+    expectEqual(snapshot.p2UserId, player2.UserId,
+        "server assigns P2 from RemoteEvent sender")
+    local p2InputEpoch = snapshot.p2InputEpoch
+
+    remotes.SubmitInput:fireServer(
+        player2, "house-one", p2InputEpoch, 0, "Button1", true
+    )
+    snapshot = service.sessionManager:getSnapshot("house-one")
+    expectEqual(snapshot.p2InputState.Button1, true,
+        "P2 input is forwarded to the session state")
+
+    remotes.SubmitInput:fireServer(
+        spectator, "house-one", p2InputEpoch, 1, "Button1", false
+    )
+    feedback = lastDelivery(remotes.RequestResult, spectator)
+    expectEqual(feedback.arguments[1], "input", "spectator input feedback")
+    expectEqual(feedback.arguments[2], false,
+        "spectator cannot control a console")
+
+    remotes.JoinPlayer2:fireServer(player2, "house-two")
+    feedback = lastDelivery(remotes.RequestResult, player2)
+    expectEqual(feedback.arguments[2], false,
+        "one player cannot control two houses")
+    expectEqual(feedback.arguments[3], "player_already_in_session",
+        "cross-house P2 request is rejected")
+
+    local originalSessionId = snapshot.sessionId
+    remotes.LeaveSession:fireServer(owner, "house-one")
+    snapshot = service.sessionManager:getSnapshot("house-one")
+    expectEqual(snapshot.sessionId, originalSessionId,
+        "P1 departure does not restart the active session")
+    expectEqual(snapshot.p1UserId, player2.UserId,
+        "P2 is promoted by server session service")
+
+    players:remove(player2)
+    expectEqual(service.sessionManager:getSnapshot("house-one"), nil,
+        "PlayerRemoving cleans up the last active player")
+    expectEqual(service.sessionManager:getRole("house-one", spectator.UserId),
+        nil, "spectator role ends with the session")
+
+    expectEqual(service:stop(), true, "service stops")
+    remotes.StartSession:fireServer(owner, "house-one", "duo")
+    expectEqual(service.sessionManager:getSnapshot("house-one"), nil,
+        "stopped service no longer handles requests")
+
+    return true
+end
+
+return { run = run }

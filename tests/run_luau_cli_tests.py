@@ -18,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE_RELATIVE = Path("src/ReplicatedStorage/Gearsystem/Core")
+WORLD_RELATIVE = Path("src/ServerScriptService/Gearsystem/World")
 TEST_MODULES = (
     "CartridgeHeaderTests",
     "MemoryTests",
@@ -32,6 +33,7 @@ TEST_MODULES = (
     "Z80ALUTests",
     "Z80RegistersTests",
     "WorldSessionTests",
+    "WorldSessionServiceTests",
     "Z80CPUTests",
 )
 
@@ -51,6 +53,24 @@ def rewrite_core_imports(path: Path) -> None:
     )
     if "script.Parent" in source or "Core:WaitForChild(" in source:
         raise RuntimeError(f"Untranslated Roblox module import in {path}")
+    path.write_text(source, encoding="utf-8")
+
+
+def rewrite_world_imports(path: Path) -> None:
+    source = path.read_text(encoding="utf-8")
+    source = re.sub(
+        r"^local World = script\\.Parent\\s*\\n",
+        "",
+        source,
+        flags=re.MULTILINE,
+    )
+    source = re.sub(
+        r'require\\(\\s*(?:World|script\\.Parent):WaitForChild\\("([A-Za-z0-9_]+)"\\)\\s*\\)',
+        lambda match: f'require("./{match.group(1)}")',
+        source,
+    )
+    if "script.Parent" in source or "World:WaitForChild(" in source:
+        raise RuntimeError(f"Untranslated World module import in {path}")
     path.write_text(source, encoding="utf-8")
 
 
@@ -156,6 +176,10 @@ def main() -> int:
         core_dir = staging / CORE_RELATIVE
         for module_path in sorted(core_dir.glob("*.lua")):
             rewrite_core_imports(module_path)
+
+        world_dir = staging / WORLD_RELATIVE
+        for module_path in sorted(world_dir.glob("*.lua")):
+            rewrite_world_imports(module_path)
 
         tests_dir = staging / "tests"
         for module_path in sorted(tests_dir.glob("*.lua")):
