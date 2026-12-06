@@ -304,6 +304,39 @@ function SessionManager:submitInput(houseId, userId, inputEpoch, sequence, butto
     }
 end
 
+-- Clear held controls when an active player loses permission to control
+-- from their current location. This is a snapshot update, not a client input,
+-- so it does not consume or desynchronize the player's input sequence.
+function SessionManager:releaseUserInputs(houseId, userId)
+    if not isValidHouseId(houseId) or not isValidUserId(userId) then
+        return false, "invalid_identity"
+    end
+
+    local session = self.sessions[houseId]
+    if session == nil then
+        return false, "session_not_found"
+    end
+    if session.p1UserId ~= userId and session.p2UserId ~= userId then
+        return false, "not_an_active_player"
+    end
+
+    local inputState = session.inputStates[userId]
+    local changed = false
+    for _, button in ipairs(BUTTONS) do
+        if inputState[button] then
+            inputState[button] = false
+            changed = true
+        end
+    end
+
+    if not changed then
+        return true, false
+    end
+
+    session.revision = session.revision + 1
+    return true, true, self:getSnapshot(houseId)
+end
+
 function SessionManager:leave(houseId, userId)
     if not isValidHouseId(houseId) or not isValidUserId(userId) then
         return false, "invalid_identity"
