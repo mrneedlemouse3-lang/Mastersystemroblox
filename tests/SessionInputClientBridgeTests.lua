@@ -297,10 +297,11 @@ local function run()
         "stop disconnects SessionUpdate")
     expectEqual(resultRemote.OnClientEvent:activeCount(), 0,
         "stop disconnects RequestResult")
+    local updatesBeforeStoppedEvent = router.updates
     sessionRemote.OnClientEvent:Fire("house-a", {
         eventType = "session_started", snapshot = snapshot,
     }, snapshot)
-    expectEqual(router.updates, 3,
+    expectEqual(router.updates, updatesBeforeStoppedEvent,
         "stopped bridge ignores later updates")
 
     local failingSession = newRemote()
