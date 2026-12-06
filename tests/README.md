@@ -23,7 +23,7 @@ O executor chama MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryC
 
 ## Cobertura atual
 
-- Cabeçalho de cartucho: assinatura TMR SEGA nos offsets $1FF0/$3FF0/$7FF0, preferência pelo offset padrão, checksum little-endian reportado sem validação, códigos de região/tamanho, desconhecidos, ROM sem header, header truncado e diferença entre tamanho declarado e dump real sem truncamento.
+- Cabeçalho de cartucho: assinatura TMR SEGA nos offsets $1FF0/$3FF0/$7FF0, preferência pelo offset padrão, checksum little-endian reportado sem validação, códigos de região/tamanho, produto BCD válido/inválido, códigos de tamanho problemáticos, bytes malformados, ROM sem header, header truncado e diferença entre tamanho declarado e dump real sem truncamento.
 - RAM: mapa de 8 KiB em $C000-$DFFF, espelhamento em $E000-$FFFF, escritas, reset, truncamento e wrap de endereço.
 - Mapper Sega: ROM sintética com bancos distintos, janela fixa de 1 KiB, seleção das três janelas ROM de 16 KiB, registradores, bytes ausentes no banco final e SRAM opcional 8/16/32 KiB. Verifica mapeamento no slot 2, seleção dos dois bancos de 16 KiB por $FFFC bits 3/2, overlay C000-FFFF por bit 4, espelhamento de 8 KiB, persistência em reset e capacidade inválida.
 - Barramento: separação entre cartucho e RAM, espelhamento de RAM, escrita simultânea dos registradores do mapper na RAM, bloqueio de acesso por bit 6 (cartucho) e bit 4 (RAM) de $3E, e roteamento de leitura/escrita para SRAM mapeada no slot 2 ou na janela C000-FFFF, sem escrita dupla na RAM interna.
