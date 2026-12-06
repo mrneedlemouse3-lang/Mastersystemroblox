@@ -196,3 +196,19 @@ Referências consultadas:
 O bit 2 controla somente a interface de controles neste perfil: desabilita leituras $DC/$DD e writes $3F. VDP e PSG continuam separados nas suas portas $BE/$BF/$7E e $7F. BIOS, card, expansão e cartucho com SRAM ainda não são dispositivos mapeados; as suas flags são expostas em snapshot, mas apenas cartucho, RAM e controles digitais têm gating funcional nesta camada.
 
 `MemoryControlTests.lua`, `BusTests.lua`, `ControllerPortsTests.lua` e `MachineTests.lua` foram ampliados para verificar bits ativos-baixos, mirror de portas, bloqueio independente de cartucho/RAM/controles e reset. Estes testes foram escritos e revisados, mas ainda não executados em runtime Luau/Roblox Studio nesta sessão.
+
+## Sega mapper — SRAM de cartucho
+
+Fontes técnicas:
+- [SMS Power! — Mappers, seção RAM mapping](https://www.smspower.org/Development/Mappers#RAMMapping): `$FFFC` bit 3 habilita SRAM em `$8000-$BFFF`; bit 2 seleciona o banco; bit 4 expõe SRAM em `$C000-$FFFF`. Para evitar contenção, a RAM interna deve ser desabilitada pelo port `$3E`. SRAMs menores que 32 KiB costumam ser espelhadas para completar a janela de 16 KiB.
+- [SMS Power! — SMSReader Overview](https://www.smspower.org/Development/SMSReader-Overview): os valores `$08` e `$0C` selecionam banco de SRAM 0/1 no slot 2.
+- [SMS Power! — discussão técnica sobre SRAM 32 KiB](https://www.smspower.org/forums/14800-EmulatorSupportFor16KROM32KRAMCartridge): a seleção de banco de SRAM aplica-se ao slot 2; para o overlay `$C000-$FFFF`, usa-se a primeira metade, e a RAM interna deve estar desabilitada.
+- [SMS Power! — Memory Map](https://www.smspower.org/Development/MemoryMap): slots de 16 KiB, RAM de sistema e espelho, registradores `$FFFC-$FFFF` sobre o espelho.
+
+`SegaMapper.lua` agora aceita SRAM opcional de 8, 16 ou 32 KiB. O bit 3 de `$FFFC` ativa o overlay em `$8000-$BFFF`, o bit 2 seleciona a página de 16 KiB no slot 2 quando há 32 KiB, e o bit 4 ativa a janela `$C000-$FFFF`. Na janela C, não há seleção de banco por bit 2: o modelo usa o primeiro segmento de 16 KiB. Uma SRAM de 8 KiB se repete para preencher 16 KiB; o tamanho zero mantém ROM-only.
+
+Para o overlay `$C000-$FFFF`, é necessário definir bit 4 de I/O `$3E` para 1 (desabilitar a RAM interna) antes de habilitar bit 4 de `$FFFC`. No estado seguro de execução direta com RAM interna desligada, `$3E=$BB` mantém cartucho/controles ligados. O bus dá precedência ao SRAM mapeado e suprime escrita paralela em `Memory` nesse endereço; isto evita que o estado interno Luau se comporte como duas RAMs simultâneas, mas a compatibilidade do hardware real exige que o software desligue a RAM interna como indicado.
+
+`SegaMapper:reset()` restaura o mapeamento ROM padrão e limpa `$FFFC`, mas preserva o array de SRAM durante a vida da instância. `Machine:reset()` reinicializa RAM interna e registro de controle, porém mantém os dados de SRAM. Não há ainda persistência via DataStore/arquivo Roblox, detecção automática de tamanho por header ou suporte a mappers Codemasters.
+
+A função de controle `$FFFC` bits 7 (ROM write enable) e 1–0 (bank shift) ainda não está implementada; o suporte de SRAM cobre os caminhos mais comuns documentados. Como o `$FFFC` tem particularidades entre revisões do mapper, deve-se validar com ROMs de diagnóstico e hardware/ref emulador antes de alegar compatibilidade universal.
