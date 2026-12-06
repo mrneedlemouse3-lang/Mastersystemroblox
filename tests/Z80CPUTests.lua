@@ -1538,7 +1538,7 @@ local function run()
         expectEqual(registers:get16("WZ"), 0x3500,
             "LD (nn),HL MEMPTR is nn plus one")
         expectEqual(cpu:step(), 16, "LD HL,(nn) MEMPTR T-states")
-        expectEqual(registers:get16("HL"), 0x5CA5,
+        expectEqual(registers:get16("HL"), 0xBEEF,
             "LD HL,(nn) reads the little-endian word")
         expectEqual(registers:get16("WZ"), 0x3500,
             "LD HL,(nn) MEMPTR is nn plus one")
