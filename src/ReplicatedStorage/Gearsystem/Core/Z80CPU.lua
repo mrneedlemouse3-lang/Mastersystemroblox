@@ -69,6 +69,9 @@ function Z80CPU.new(bus, initialState)
     self.registers = Z80Registers.new(initialState)
     self.halted = false
     self.totalTStates = 0
+    self.pendingNMI = false
+    self.pendingINT = nil
+    self.eiDelay = 0
     return self
 end
 
@@ -76,6 +79,27 @@ function Z80CPU:reset(initialState)
     self.registers:reset(initialState)
     self.halted = false
     self.totalTStates = 0
+    self.pendingNMI = false
+    self.pendingINT = nil
+    self.eiDelay = 0
+end
+
+function Z80CPU:requestNMI()
+    self.pendingNMI = true
+end
+
+function Z80CPU:requestInterrupt(dataBusByte)
+    if dataBusByte == nil then
+        dataBusByte = 0xFF -- SMS-compatible IM 0 default: RST $38
+    end
+    assert(type(dataBusByte) == "number" and dataBusByte % 1 == 0
+        and dataBusByte >= 0 and dataBusByte <= 0xFF,
+        "Interrupt data bus byte must be an integer from 0 to 255")
+    self.pendingINT = dataBusByte
+end
+
+function Z80CPU:clearInterruptRequest()
+    self.pendingINT = nil
 end
 
 function Z80CPU:getRegisters()
@@ -539,20 +563,78 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         return 4
     end
 
-    -- DI / EI. Interrupt acknowledgement and EI-delay scheduling are
-    -- added with the interrupt controller, not in this instruction slice.
+    -- DI disables maskable interrupts immediately; EI enables them after
+    -- one subsequent instruction has completed.
     if opcode == 0xF3 then
         registers:setInterruptFlipFlops(false, false)
+        self.eiDelay = 0
         return 4
     elseif opcode == 0xFB then
         registers:setInterruptFlipFlops(true, true)
+        self.eiDelay = 2
         return 4
     end
 
     unsupported(opcode, opcodeAddress)
 end
 
+function Z80CPU:_servicePendingInterrupt()
+    local registers = self.registers
+
+    if self.pendingNMI then
+        self.pendingNMI = false
+        self.halted = false
+        registers:setInterruptFlipFlops(false, registers.IFF1)
+        registers:incrementRefreshRegister()
+        self:_pushWord(registers:get16("PC"))
+        registers:set16("PC", 0x0066)
+        registers:set16("WZ", 0x0066)
+        return 11
+    end
+
+    if self.pendingINT ~= nil and registers.IFF1 and self.eiDelay == 0 then
+        local dataBusByte = self.pendingINT
+        self.pendingINT = nil
+        self.halted = false
+        registers:setInterruptFlipFlops(false, false)
+        registers:incrementRefreshRegister()
+        self:_pushWord(registers:get16("PC"))
+
+        local destination
+        local cycles
+        local mode = registers:getInterruptMode()
+        if mode == 2 then
+            local vectorAddress = registers:get8("I") * 0x100 + dataBusByte
+            destination = self:_readWord(vectorAddress)
+            cycles = 19
+        elseif mode == 1 then
+            destination = 0x0038
+            cycles = 13
+        else
+            -- IM 0 executes the instruction supplied by the interrupting
+            -- device. The SMS VDP convention is RST $38 (data bus = $FF).
+            assert(dataBusByte >= 0xC7 and dataBusByte <= 0xFF
+                and dataBusByte % 8 == 7,
+                string.format("Unsupported IM 0 interrupt opcode 0x%02X", dataBusByte))
+            destination = dataBusByte - 0xC7
+            cycles = 13
+        end
+
+        registers:set16("PC", destination)
+        registers:set16("WZ", destination)
+        return cycles
+    end
+
+    return nil
+end
+
 function Z80CPU:step()
+    local interruptCycles = self:_servicePendingInterrupt()
+    if interruptCycles ~= nil then
+        self.totalTStates = self.totalTStates + interruptCycles
+        return interruptCycles
+    end
+
     if self.halted then
         -- The HALT M1 cycle repeatedly reads the HALT opcode address.
         local haltAddress = wrap16(self.registers:get16("PC") - 1)
@@ -564,6 +646,9 @@ function Z80CPU:step()
 
     local opcode, opcodeAddress = self:_fetchOpcode()
     local cycles = self:_execute(opcode, opcodeAddress)
+    if self.eiDelay > 0 then
+        self.eiDelay = self.eiDelay - 1
+    end
     self.totalTStates = self.totalTStates + cycles
     return cycles
 end
