@@ -6,6 +6,7 @@ local testModules = {
     "SegaMapperTests",
     "BusTests",
     "Z80ALUTests",
+    "Z80RegistersTests",
 }
 
 local function run()
