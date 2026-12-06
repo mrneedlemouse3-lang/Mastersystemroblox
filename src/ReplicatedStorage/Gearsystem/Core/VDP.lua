@@ -30,6 +30,22 @@ local function assertIntegerInRange(value, minimum, maximum, label)
     return value
 end
 
+local VIDEO_REGIONS = {
+    ntsc = {
+        tStatesPerScanline = 228,
+        scanlinesPerFrame = 262,
+        vCounterWrapLine = 219,
+        vCounterWrapValue = 0xD5,
+    },
+    pal = {
+        tStatesPerScanline = 230,
+        scanlinesPerFrame = 313,
+        vCounterWrapLine = 243,
+        vCounterWrapValue = 0xBA,
+    },
+}
+
+
 local function createFilledArray(length, value)
     local result = table.create and table.create(length, value) or {}
     if not table.create then
@@ -46,9 +62,13 @@ function VDP.new(options)
     local hardwareProfile = options.hardwareProfile or "sms2"
     assert(hardwareProfile == "sms1" or hardwareProfile == "sms2",
         "VDP hardwareProfile must be 'sms1' or 'sms2'")
+    local region = options.region or "ntsc"
+    assert(VIDEO_REGIONS[region] ~= nil, "VDP region must be 'ntsc' or 'pal'")
 
     local self = setmetatable({}, VDP)
     self.hardwareProfile = hardwareProfile
+    self.region = region
+    self.timing = VIDEO_REGIONS[region]
     self:reset()
     return self
 end
@@ -62,10 +82,16 @@ function VDP:reset()
     self.readBuffer = 0
     self.controlLatch = nil
     self.frameInterruptPending = false
+    self.lineInterruptPending = false
     self.frameVerticalScroll = 0
     self.spriteOverflow = false
     self.spriteOverflowIndex = nil
     self.spriteCollision = false
+    self.scanline = 0
+    self.tStatesIntoScanline = 0
+    self.frameCount = 0
+    self.lineCounter = 0
+    self.timingActive = false
 end
 
 function VDP:_incrementAddress()
@@ -143,6 +169,7 @@ function VDP:readStatus()
     end
 
     self.frameInterruptPending = false
+    self.lineInterruptPending = false
     self.spriteOverflow = false
     self.spriteOverflowIndex = nil
     self.spriteCollision = false
@@ -160,8 +187,10 @@ function VDP:isFrameInterruptPending()
 end
 
 function VDP:isInterruptLineAsserted()
-    local interruptEnabled = bit32.band(self.registers[2], 0x20) ~= 0
-    return self.frameInterruptPending and interruptEnabled
+    local frameInterruptEnabled = bit32.band(self.registers[2], 0x20) ~= 0
+    local lineInterruptEnabled = bit32.band(self.registers[1], 0x10) ~= 0
+    return (self.frameInterruptPending and frameInterruptEnabled)
+        or (self.lineInterruptPending and lineInterruptEnabled)
 end
 
 function VDP:syncCPUInterrupt(cpu)
@@ -203,6 +232,11 @@ function VDP:mapToIOBus(ioBus)
     assert(type(ioBus.mapPort) == "function", "I/O bus must implement mapPort(port, handler)")
     assert(self.ioBus == nil, "VDP is already mapped to an I/O bus")
 
+    ioBus:mapPort(0x7E, {
+        read = function()
+            return self:readVCounter()
+        end,
+    })
     ioBus:mapPort(DATA_PORT, {
         read = function()
             return self:readData()
@@ -250,6 +284,88 @@ end
 function VDP:beginFrame()
     -- SMS samples vertical scroll at the start of the active frame.
     self.frameVerticalScroll = self.registers[10]
+end
+
+function VDP:getTStatesPerScanline()
+    return self.timing.tStatesPerScanline
+end
+
+function VDP:getScanlinesPerFrame()
+    return self.timing.scanlinesPerFrame
+end
+
+function VDP:getScanline()
+    return self.scanline
+end
+
+function VDP:readVCounter()
+    if self.scanline < self.timing.vCounterWrapLine then
+        return self.scanline
+    end
+    return self.timing.vCounterWrapValue + self.scanline - self.timing.vCounterWrapLine
+end
+
+function VDP:_completeScanline()
+    local completedScanline = self.scanline
+    if completedScanline <= SCREEN_HEIGHT then
+        if self.lineCounter == 0 then
+            self.lineInterruptPending = true
+            self.lineCounter = self.registers[11]
+        else
+            self.lineCounter = self.lineCounter - 1
+        end
+    else
+        -- R10 is reloaded through the vertical blanking interval.
+        self.lineCounter = self.registers[11]
+    end
+
+    self.scanline = self.scanline + 1
+    if self.scanline == SCREEN_HEIGHT then
+        self.frameInterruptPending = true
+    end
+
+    if self.scanline >= self.timing.scanlinesPerFrame then
+        self.scanline = 0
+        self.frameCount = self.frameCount + 1
+        self:beginFrame()
+    end
+end
+
+-- Advances the VDP clock in Z80 T-states. If a CPU is supplied, its level
+-- sensitive INT input is synchronized after all crossed scanline boundaries.
+-- Events are therefore visible at instruction boundaries until M-cycle timing
+-- is integrated into the CPU executor.
+function VDP:advanceTStates(tStateCount, cpu)
+    assert(type(tStateCount) == "number" and tStateCount % 1 == 0
+        and tStateCount >= 0, "VDP T-state advance must be a non-negative integer")
+
+    if tStateCount > 0 and not self.timingActive then
+        self.timingActive = true
+        self.lineCounter = self.registers[11]
+        self:beginFrame()
+    end
+
+    local remaining = tStateCount
+    local completedLines = 0
+    local lineLength = self.timing.tStatesPerScanline
+    while remaining > 0 do
+        local untilBoundary = lineLength - self.tStatesIntoScanline
+        local consumed = math.min(remaining, untilBoundary)
+        self.tStatesIntoScanline = self.tStatesIntoScanline + consumed
+        remaining = remaining - consumed
+
+        if self.tStatesIntoScanline == lineLength then
+            self.tStatesIntoScanline = 0
+            self:_completeScanline()
+            completedLines = completedLines + 1
+        end
+    end
+
+    if cpu ~= nil then
+        self:syncCPUInterrupt(cpu)
+    end
+
+    return completedLines
 end
 
 function VDP:isMode4Enabled()
@@ -370,7 +486,9 @@ end
 
 function VDP:renderBackgroundFrame()
     assert(self:isMode4Enabled(), "Mode 4 rendering requires VDP register 0 bit 2")
-    self:beginFrame()
+    if not self.timingActive then
+        self:beginFrame()
+    end
     local framePixels = table.create and table.create(SCREEN_HEIGHT) or {}
     local framePriority = table.create and table.create(SCREEN_HEIGHT) or {}
 
@@ -588,7 +706,16 @@ function VDP:getSnapshot()
         readBuffer = self.readBuffer,
         controlLatchPending = self.controlLatch ~= nil,
         frameInterruptPending = self.frameInterruptPending,
+        lineInterruptPending = self.lineInterruptPending,
         interruptLineAsserted = self:isInterruptLineAsserted(),
+        region = self.region,
+        scanline = self.scanline,
+        vCounter = self:readVCounter(),
+        tStatesIntoScanline = self.tStatesIntoScanline,
+        tStatesPerScanline = self.timing.tStatesPerScanline,
+        scanlinesPerFrame = self.timing.scanlinesPerFrame,
+        frameCount = self.frameCount,
+        lineCounter = self.lineCounter,
         spriteOverflow = self.spriteOverflow,
         spriteOverflowIndex = self.spriteOverflowIndex,
         spriteCollision = self.spriteCollision,
