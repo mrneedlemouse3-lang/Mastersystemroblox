@@ -141,3 +141,10 @@ As fases em T-states são aproximações arredondadas das medidas de master cloc
 
 
 A correção recente de backdrop também foi registrada: o índice da cor de borda/backdrop vem dos quatro bits baixos de R7 e usa a segunda paleta CRAM; R8 é exclusivamente o scroll horizontal e não altera o backdrop.
+
+
+## Orquestrador de console Luau
+
+`Machine.lua` liga a RAM de sistema, mapper Sega padrão, barramento de memória, barramento I/O, VDP e Z80CPU numa instância. O construtor recebe ROM como vetor de bytes e opções de região NTSC/PAL, perfil SMS1/SMS2, fill de RAM, valor open-bus e estado inicial Z80. `step()` executa uma instrução Z80 inteira, avança VDP pelo mesmo número de T-states e sincroniza sua linha INT; `runFor()` repete até o orçamento de ciclos; `reset()` restaura estado dos componentes preservando o wiring I/O; `getVideoFrame()` retorna pixels como índices de paleta e máscara de prioridade.
+
+`MachineTests.lua` cobre a escrita CPU→VDP via $BE/$BF, igualdade dos clocks, reset, opções PAL/SMS1, VINT para a entrada INT do Z80 e shape do frame de vídeo. A arquitetura é funcionalmente integrada no nível de instruções, não a nível M-cycle: eventos VDP ocorridos durante uma instrução completa só são entregues à CPU após o retorno de `step()`. Não existe ainda PSG/controles, memory control, ROM file loader ou renderização via EditableImage.
