@@ -407,6 +407,150 @@ function Z80CPU:_adcSbcHL(operand, subtract)
     self.registers:set16("WZ", wrap16(oldHL + 1))
 end
 
+function Z80CPU:_executeEDBlock(extendedOpcode)
+    local registers = self.registers
+    local operation = extendedOpcode % 8
+    local direction = extendedOpcode % 0x10 >= 8 and -1 or 1
+    local repeating = extendedOpcode >= 0xB0
+
+    if operation == 0 then -- LDI/LDD/LDIR/LDDR
+        local source = registers:get16("HL")
+        local destination = registers:get16("DE")
+        local value = self.bus:read(source)
+        self.bus:write(destination, value)
+
+        source = wrap16(source + direction)
+        destination = wrap16(destination + direction)
+        local count = wrap16(registers:get16("BC") - 1)
+        registers:set16("HL", source)
+        registers:set16("DE", destination)
+        registers:set16("BC", count)
+
+        local sum = registers:get8("A") + value
+        local flags = bit32.band(registers:get8("F"),
+            bit32.bor(FLAG.S, FLAG.Z, FLAG.C))
+        if count ~= 0 then
+            flags = bit32.bor(flags, FLAG.PV)
+        end
+        if bit32.band(sum, 0x08) ~= 0 then
+            flags = bit32.bor(flags, FLAG.X)
+        end
+        if bit32.band(sum, 0x02) ~= 0 then
+            flags = bit32.bor(flags, FLAG.Y)
+        end
+        registers:set8("F", flags)
+
+        if repeating and count ~= 0 then
+            local pc = wrap16(registers:get16("PC") - 2)
+            registers:set16("PC", pc)
+            registers:set16("WZ", wrap16(pc + 1))
+            return 21
+        end
+        return 16
+    elseif operation == 1 then -- CPI/CPD/CPIR/CPDR
+        local address = registers:get16("HL")
+        local value = self.bus:read(address)
+        local result, arithmeticFlags = Z80ALU.sub8(
+            registers:get8("A"), value, 0
+        )
+        local oldFlags = registers:get8("F")
+        local count = wrap16(registers:get16("BC") - 1)
+        registers:set16("HL", wrap16(address + direction))
+        registers:set16("BC", count)
+
+        local flags = bit32.band(arithmeticFlags,
+            bit32.bor(FLAG.S, FLAG.Z, FLAG.H, FLAG.N))
+        flags = bit32.bor(flags, bit32.band(oldFlags, FLAG.C))
+        if count ~= 0 then
+            flags = bit32.bor(flags, FLAG.PV)
+        end
+
+        -- The undocumented X/Y flags use A - value - halfBorrow, with
+        -- bit 1 of that intermediate mapped to flag Y.
+        local adjusted = wrap8(result - (hasFlag(arithmeticFlags, FLAG.H) and 1 or 0))
+        if bit32.band(adjusted, 0x08) ~= 0 then
+            flags = bit32.bor(flags, FLAG.X)
+        end
+        if bit32.band(adjusted, 0x02) ~= 0 then
+            flags = bit32.bor(flags, FLAG.Y)
+        end
+        registers:set8("F", flags)
+        registers:set16("WZ", wrap16(registers:get16("WZ") + direction))
+
+        if repeating and count ~= 0 and result ~= 0 then
+            local pc = wrap16(registers:get16("PC") - 2)
+            registers:set16("PC", pc)
+            registers:set16("WZ", wrap16(pc + 1))
+            return 21
+        end
+        return 16
+    end
+
+    -- Block I/O operations. Input instructions put decremented B on the
+    -- upper I/O address lines; output instructions use BC before decrement.
+    local oldBC = registers:get16("BC")
+    local oldB = math.floor(oldBC / 0x100)
+    local portLow = oldBC % 0x100
+    local oldHL = registers:get16("HL")
+    local newB = wrap8(oldB - 1)
+    local value
+    local portAddress
+    local input = operation == 2
+
+    if input then
+        portAddress = newB * 0x100 + portLow
+        value = self:_readIO(portAddress)
+        self.bus:write(oldHL, value)
+    else
+        portAddress = oldBC
+        value = self.bus:read(oldHL)
+        self:_writeIO(portAddress, value)
+    end
+
+    local newHL = wrap16(oldHL + direction)
+    registers:set16("HL", newHL)
+    registers:set8("B", newB)
+
+    local addend
+    if input then
+        addend = (portLow + direction) % 0x100
+    else
+        addend = newHL % 0x100
+    end
+    local sum = value + addend
+    local flags = bit32.band(newB, bit32.bor(FLAG.S, FLAG.X, FLAG.Y))
+    if newB == 0 then
+        flags = bit32.bor(flags, FLAG.Z)
+    end
+    if value >= 0x80 then
+        flags = bit32.bor(flags, FLAG.N)
+    end
+    if sum > 0xFF then
+        flags = bit32.bor(flags, FLAG.H, FLAG.C)
+    end
+
+    local parityValue = bit32.bxor(bit32.band(sum, 0x07), newB)
+    local bitCount = 0
+    for bit = 0, 7 do
+        if bit32.band(parityValue, bit32.lshift(1, bit)) ~= 0 then
+            bitCount = bitCount + 1
+        end
+    end
+    if bitCount % 2 == 0 then
+        flags = bit32.bor(flags, FLAG.PV)
+    end
+    registers:set8("F", flags)
+    registers:set16("WZ", wrap16(portAddress + direction))
+
+    if repeating and newB ~= 0 then
+        local pc = wrap16(registers:get16("PC") - 2)
+        registers:set16("PC", pc)
+        registers:set16("WZ", wrap16(pc + 1))
+        return 21
+    end
+    return 16
+end
+
 function Z80CPU:_executeED(prefixAddress)
     local extendedOpcode = self:_fetchOpcode()
     local registers = self.registers
@@ -532,6 +676,13 @@ function Z80CPU:_executeED(prefixAddress)
         registers:set8("F", flags)
         registers:set16("WZ", wrap16(address + 1))
         return 18
+    end
+
+    -- Block transfer, compare and block I/O families (A0-A3, A8-AB,
+    -- B0-B3, B8-BB). Repeat forms rewind PC by two bytes per iteration.
+    if extendedOpcode >= 0xA0 and extendedOpcode <= 0xBB
+        and extendedOpcode % 8 <= 3 then
+        return self:_executeEDBlock(extendedOpcode)
     end
 
     -- These two unused ED encodings are documented NOP aliases.
