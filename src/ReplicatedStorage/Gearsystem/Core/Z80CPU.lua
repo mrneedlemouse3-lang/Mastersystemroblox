@@ -462,7 +462,7 @@ function Z80CPU:_execute(opcode, opcodeAddress)
 
     -- RST p.
     if opcode >= 0xC7 and opcode <= 0xFF and opcode % 8 == 7 then
-        local vector = opcode - (opcode % 8)
+        local vector = opcode - 0xC7
         self:_pushWord(registers:get16("PC"))
         registers:set16("PC", vector)
         registers:set16("WZ", vector)
