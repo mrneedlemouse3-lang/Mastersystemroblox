@@ -237,7 +237,7 @@ Os registros MEMPTR/WZ têm regras específicas: INI/IND deixam WZ em BC origina
 
 `Z80ALUTests.lua` percorre os 256 valores e ambos os estados de carry para cada operação de rotate/shift CB, todos os bits BIT e helpers RES/SET. `Z80CPUTests.lua` percorre os 256 opcodes CB e verifica valores, flags, PC, R e ciclos; também inclui varredura de DDCB/FDCB e casos para ADC/SBC HL, cargas de pares, NEG, RETN/RETI, I/R, RRD/RLD, LDIR/LDD/LDDR, CPIR/CPDR, INI/INIR/IND/INDR e OUTI/OUTD/OTIR/OTDR. Os casos de I/O em bloco distinguem o BC original nas entradas do B já decrementado nas saídas. Os testes são escritos, mas ainda não executados num runtime Luau/Roblox Studio nesta sessão.
 
-Os prefixos DD/FD possuem apenas a primeira fatia IX/IY documentada na seção seguinte; opcodes ED restantes e operações M-cycle ainda são lacunas críticas para compatibilidade com jogos reais. A presença de todos os códigos CB no decoder não significa validação integral de timing, MEMPTR ou comportamento de todos os clones Z80.
+Os prefixos DD/FD possuem apenas a primeira fatia IX/IY documentada na seção seguinte; ainda faltam opcodes indexados e operações M-cycle, que são lacunas críticas para compatibilidade com jogos reais. O mapa ED possui caminhos definidos para os 256 bytes secundários no perfil NMOS, mas precisa de validação por diagnóstico, assim como CB, MEMPTR, timing e comportamento dos clones.
 
 
 ### Mapa ED completo no perfil NMOS
