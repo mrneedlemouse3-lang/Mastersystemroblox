@@ -45,6 +45,13 @@ local VIDEO_REGIONS = {
     },
 }
 
+-- Measured SMS event phases converted from the master clock to Z80 T-states.
+-- 607/3 ~= 202.3 T-states for VINT and 608/3 ~= 202.7 for HINT.
+-- The CPU core still executes whole instructions, so these are clocked
+-- peripheral events, not yet cycle-accurate interrupt acceptance.
+local VINT_TSTATE_OFFSET = 202
+local HINT_TSTATE_OFFSET = 203
+
 
 local function createFilledArray(length, value)
     local result = table.create and table.create(length, value) or {}
@@ -91,6 +98,7 @@ function VDP:reset()
     self.tStatesIntoScanline = 0
     self.frameCount = 0
     self.lineCounter = 0
+    self.hblankProcessed = false
     self.timingActive = false
 end
 
@@ -305,29 +313,32 @@ function VDP:readVCounter()
     return self.timing.vCounterWrapValue + self.scanline - self.timing.vCounterWrapLine
 end
 
-function VDP:_completeScanline()
-    local completedScanline = self.scanline
-    if completedScanline <= SCREEN_HEIGHT then
-        if self.lineCounter == 0 then
-            -- R10 underflow on the last active line can signal HINT. The
-            -- following line (scanline 192) is also counted, but underflow
-            -- there is suppressed; this is why R10 values $C0-$FF disable
-            -- raster IRQs on the standard 192-line display.
-            if completedScanline < SCREEN_HEIGHT then
-                self.lineInterruptPending = true
-            end
-            self.lineCounter = self.registers[11]
-        else
-            self.lineCounter = self.lineCounter - 1
-        end
-    else
-        -- R10 is reloaded through the vertical blanking interval.
-        self.lineCounter = self.registers[11]
+function VDP:_processRasterCounter()
+    if self.hblankProcessed or self.scanline > SCREEN_HEIGHT then
+        return
     end
 
+    if self.lineCounter == 0 then
+        -- Underflow on active lines asserts HINT. The first VBlank line is
+        -- counted but cannot generate a raster interrupt (R10 $C0-$FF range).
+        if self.scanline < SCREEN_HEIGHT then
+            self.lineInterruptPending = true
+        end
+        self.lineCounter = self.registers[11]
+    else
+        self.lineCounter = self.lineCounter - 1
+    end
+    self.hblankProcessed = true
+end
+
+function VDP:_completeScanline()
     self.scanline = self.scanline + 1
-    if self.scanline == SCREEN_HEIGHT then
-        self.frameInterruptPending = true
+    self.hblankProcessed = false
+
+    if self.scanline > SCREEN_HEIGHT
+        and self.scanline < self.timing.scanlinesPerFrame then
+        -- R10 is reloaded throughout vertical blanking.
+        self.lineCounter = self.registers[11]
     end
 
     if self.scanline >= self.timing.scanlinesPerFrame then
@@ -337,10 +348,10 @@ function VDP:_completeScanline()
     end
 end
 
--- Advances the VDP clock in Z80 T-states. If a CPU is supplied, its level
--- sensitive INT input is synchronized after all crossed scanline boundaries.
--- Events are therefore visible at instruction boundaries until M-cycle timing
--- is integrated into the CPU executor.
+-- Advances the VDP clock in Z80 T-states. VINT and HINT are generated at
+-- measured positions inside their scanlines (rounded to whole Z80 T-states).
+-- If a CPU is supplied, its level-sensitive INT line is synchronized at the
+-- end of this budget; interrupt acceptance is still instruction-granular.
 function VDP:advanceTStates(tStateCount, cpu)
     assert(type(tStateCount) == "number" and tStateCount % 1 == 0
         and tStateCount >= 0, "VDP T-state advance must be a non-negative integer")
@@ -355,10 +366,28 @@ function VDP:advanceTStates(tStateCount, cpu)
     local completedLines = 0
     local lineLength = self.timing.tStatesPerScanline
     while remaining > 0 do
-        local untilBoundary = lineLength - self.tStatesIntoScanline
-        local consumed = math.min(remaining, untilBoundary)
+        local nextEvent = lineLength
+        if self.scanline <= SCREEN_HEIGHT and not self.hblankProcessed then
+            nextEvent = math.min(nextEvent, HINT_TSTATE_OFFSET)
+        end
+        if self.scanline == SCREEN_HEIGHT and not self.frameInterruptPending then
+            nextEvent = math.min(nextEvent, VINT_TSTATE_OFFSET)
+        end
+
+        local consumed = math.min(remaining, nextEvent - self.tStatesIntoScanline)
         self.tStatesIntoScanline = self.tStatesIntoScanline + consumed
         remaining = remaining - consumed
+
+        if self.scanline == SCREEN_HEIGHT
+            and not self.frameInterruptPending
+            and self.tStatesIntoScanline >= VINT_TSTATE_OFFSET then
+            self.frameInterruptPending = true
+        end
+        if self.scanline <= SCREEN_HEIGHT
+            and not self.hblankProcessed
+            and self.tStatesIntoScanline >= HINT_TSTATE_OFFSET then
+            self:_processRasterCounter()
+        end
 
         if self.tStatesIntoScanline == lineLength then
             self.tStatesIntoScanline = 0
@@ -720,6 +749,9 @@ function VDP:getSnapshot()
         vCounter = self:readVCounter(),
         tStatesIntoScanline = self.tStatesIntoScanline,
         tStatesPerScanline = self.timing.tStatesPerScanline,
+        vintTStateOffset = VINT_TSTATE_OFFSET,
+        hintTStateOffset = HINT_TSTATE_OFFSET,
+        hblankProcessed = self.hblankProcessed,
         scanlinesPerFrame = self.timing.scanlinesPerFrame,
         frameCount = self.frameCount,
         lineCounter = self.lineCounter,
