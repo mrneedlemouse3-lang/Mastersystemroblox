@@ -9,6 +9,12 @@ Construir uma implementação Luau de um emulador Sega Master System para Roblox
 - Gearsystem World (src/ServerScriptService/Gearsystem/World): sessões por casa, seleção de jogos, slots P1/P2, transferência de liderança e espectadores.
 - Gearsystem Interface (src/StarterPlayer/StarterPlayerScripts/Gearsystem/Interface): biblioteca, menus, controles móveis, TV interna e telão externo.
 
+## Orquestração da máquina emulation
+
+`Machine.lua` é o ponto de composição de uma instância de console: constrói RAM, SegaMapper, memory bus, I/O port bus, VDP e Z80CPU. O método `step()` executa uma instrução/acknowledge inteiro e avança o VDP pelo mesmo T-state total; `runFor()` repete esse ciclo. A linha INT é sincronizada ao final do avanço VDP, para que o CPU a amostre na próxima fronteira de instrução.
+
+A máquina recebe ROM como vetor de bytes e aceita perfil de região (NTSC/PAL) e revisão VDP (SMS1/SMS2). A saída `getVideoFrame()` é uma matriz de índices de paleta; a camada Roblox ainda deverá converter essa matriz para uma superfície visual. Este coordenador não faz I/O de arquivos, carregamento de assets nem transmissão de frames por rede.
+
 ## Modelo de execução
 
 1. Cada cliente executa localmente a instância determinística do emulador para a sessão que está jogando/assistindo.
