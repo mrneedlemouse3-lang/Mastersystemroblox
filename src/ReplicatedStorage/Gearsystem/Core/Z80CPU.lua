@@ -1123,6 +1123,14 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         registers:set16("DE", registers:get16("HL"))
         registers:set16("HL", de)
         return 4
+    elseif opcode == 0xE3 then
+        local stackPointer = registers:get16("SP")
+        local oldHL = registers:get16("HL")
+        local newHL = self:_readWord(stackPointer)
+        self:_writeWord(stackPointer, oldHL)
+        registers:set16("HL", newHL)
+        registers:set16("WZ", newHL)
+        return 19
     elseif opcode == 0xF9 then
         registers:set16("SP", registers:get16("HL"))
         return 6
