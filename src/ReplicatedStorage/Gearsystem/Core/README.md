@@ -42,28 +42,44 @@ O executor não é um Z80 completo nem ciclo-a-ciclo. Ainda faltam a maior parte
 
 Os opcodes não implementados geram erro explícito. HALT permanece ativo até receber uma NMI ou uma INT habilitada por IFF1. O chamador pode solicitar interrupções latched por requestNMI()/requestInterrupt(dataBusByte) ou fornecer uma linha INT de nível por setInterruptLine(). O VDP expõe syncCPUInterrupt(cpu) para sincronizar seu estado de frame/IE0 com a linha INT; a fonte de temporização do VBlank ainda precisa ser implementada.
 
-## VDP: interface CPU, memória e renderização inicial
+## VDP: interface CPU, memória e renderização Mode 4
 
-A fatia do VDP implementa VRAM de 16 KiB, CRAM de 32 bytes (cada entrada é limitada a seis bits), os onze registradores SMS, o endereço de 14 bits, o código de acesso de dois bits e o buffer de leitura antecipada.
+A implementação CPU-facing do VDP mantém VRAM de 16 KiB, CRAM de 32 bytes, registradores R0-R10, endereço de 14 bits, latch de dois bytes, modos de acesso e buffer de leitura antecipada.
 
-- Porta $BE: acesso de dados. Leituras devolvem o buffer e preparam o próximo byte de VRAM; escritas em modos diferentes de CRAM escrevem VRAM e atualizam o buffer; modo CRAM grava nos 32 bytes de CRAM.
-- Porta $BF: duas escritas consecutivas configuram endereço/operação ou escrevem R0-R10. A primeira escrita atualiza o byte baixo do endereço e arma a sequência; leitura do status ou acesso à porta de dados cancela a sequência incompleta.
-- Status: bit 7 indica interrupção de frame pendente, bit 6 overflow de sprites e bit 5 colisão. Ler o status limpa esses flags e reinicia a sequência de controle.
-- A linha de interrupção de frame depende do pending flag e do bit IE0 de R1. O produtor real do VBlank ainda será o temporizador de scanlines do VDP. syncCPUInterrupt(cpu) transmite o estado da linha para a CPU; deve ser chamado pelo scheduler após mudanças do VDP e antes da próxima oportunidade de atendimento de INT.
+- Porta $BE: leitura usa read-ahead buffer; escrita grava VRAM nos modos que não sejam CRAM e atualiza o buffer; em modo CRAM grava seis bits por entrada nos 32 bytes.
+- Porta $BF: duas escritas formam comandos de endereço/operação ou escrita em R0-R10. Leitura do status e acesso à porta de dados cancelam uma sequência incompleta.
+- Status: bit 7 frame/VBlank pending, bit 6 sprite overflow e bit 5 sprite collision. A leitura limpa esses flags e a latch de controle.
+- A linha INT depende de frame pending e de R1.IE0. `syncCPUInterrupt(cpu)` sincroniza esse nível com a entrada INT da CPU, usando $FF/RST $38 como byte padrão de IM 0. O futuro scheduler deve sincronizar a linha após alterações no VDP.
 
-O módulo pode ser ligado ao IOPortBus por `mapToIOBus`. O primeiro renderizador Mode 4 para a resolução padrão de 256×192 está implementado no plano de fundo:
-- `renderBackgroundLine(scanline)` retorna 256 índices de paleta (0-31) e uma máscara booleana de prioridade por pixel.
-- `renderBackgroundFrame()` retorna 192 linhas de pixels e 192 linhas de prioridade.
-- Tiles 8×8 são decodificados em 4 bpp a partir de quatro planos de bits por linha; a name table little-endian fornece índice de tile, flips horizontal/vertical, banco de paleta e prioridade.
-- R2 seleciona a base da name table; R8/R9 controlam scroll horizontal/vertical; R0 implementa left-column blank, horizontal lock nas 16 primeiras linhas e vertical lock nas oito colunas finais.
-- `beginFrame()` captura R9, pois o scroll vertical é amostrado no início do frame. `renderBackgroundFrame()` chama essa captura automaticamente; o scheduler que renderizar linhas individualmente deve chamar `beginFrame()` uma vez antes da primeira linha.
-- `getPaletteRGB(index)` converte uma entrada CRAM 2-bit-per-channel em canais RGB de 8 bits.
+### Fundo Mode 4
 
-Sprites, composição foreground/background, modos de 224/240 linhas, temporização de scanlines/VBlank, contador de linha, IRQ por linha e espera de acesso durante vídeo ativo ainda não existem. A geração automática de interrupção de frame continua dependente do futuro scheduler.
+O renderizador cobre a resolução padrão de 256×192:
+- `renderBackgroundLine(scanline)` retorna 256 índices de paleta (0–31) e uma máscara booleana de prioridade por pixel.
+- `renderBackgroundFrame()` retorna 192 linhas de pixels e de prioridade.
+- Tiles 8×8 são decodificados em 4 bpp a partir de quatro planos de bits; atributos little-endian da name table contêm índice do tile, flip horizontal/vertical, seleção de paleta e prioridade.
+- R2 seleciona a base da name table; R8 controla scroll horizontal; R9 controla scroll vertical.
+- R0 implementa blank da coluna esquerda, trava de H-scroll nas 16 primeiras linhas e trava de V-scroll nas oito colunas finais.
+- `beginFrame()` captura R9 uma vez por quadro; a renderização de frame completa chama esse método automaticamente.
+- `getPaletteRGB(index)` expande cada canal de CRAM de dois para oito bits.
+
+### Sprites Mode 4 e composição
+
+- `renderSpriteLine(scanline)` avalia a SAT de até 64 sprites, respeitando o terminador $D0 e o limite de oito sprites intersectando uma linha. A tabela Y ocupa os primeiros 64 bytes; pares X/padrão começam em SAT+$80.
+- R5 seleciona a base da SAT; R6 seleciona a metade de VRAM usada pelos padrões de sprite.
+- R1 seleciona altura 8×8/8×16 e magnificação 1×/2×. R0 bit 3 desloca todos os sprites oito pixels à esquerda.
+- Sprites usam sempre a segunda paleta (índices 17–31); cor zero é transparente. Em 8×16, o índice de padrão é alinhado a um número par e a metade inferior usa o tile seguinte.
+- Entradas anteriores da SAT têm prioridade visual sobre as posteriores. Sobreposição de pixels opacos sinaliza colisão. O nono sprite intersectando a linha sinaliza overflow; o primeiro índice recusado também fica disponível no snapshot de depuração.
+- `renderFrame()` compõe fundo e sprites, deixando pixels de fundo com prioridade cobrirem sprites.
+
+Renderização e avaliação de sprite são determinísticas e independentes de Roblox, mas ainda não reproduzem o tempo de barramento por ciclo.
+
+### Limitações do VDP
+
+Ainda faltam modos de 224/240 linhas, interrupção horizontal, geração automática de VBlank/scanlines, contador de linha, sprites e fundo com timing de hardware, wait states durante display ativo e integração com EditableImage/Color3. O método atual fornece a imagem como índices de paleta, não como objeto gráfico Roblox.
 
 ## Testes
 
-VDPTests cobre VRAM, CRAM, comandos, buffer de leitura, wrap de endereço, escrita de registradores, status, habilitação da interrupção, sincronização da linha INT, escrita de tiles via CPU e renderização Mode 4 com bitplanes, flips, paletas, prioridade, scroll, locks, backdrop e frame 256×192. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
+VDPTests cobre VRAM/CRAM, protocolo de portas, status/IRQ, escrita via CPU, renderização de fundo Mode 4 e sprites: SAT/terminador, 8×8 e 8×16, zoom, shift, limite de oito, overflow, colisão e composição por prioridade. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
 
 ## Componentes planejados
 
