@@ -40,7 +40,7 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 
 `VDP.lua` fornece a interface CPU/VDP pelas portas $BE (dados) e $BF (controle/status), com 16 KiB VRAM, 32 bytes CRAM e registradores R0-R10. A escrita de controle em dois bytes seleciona leitura/escrita de VRAM, escrita de registrador ou escrita de CRAM. O caminho de dados implementa prefetch/read-ahead, incremento de endereço e escrita de VRAM/CRAM.
 
-O fundo Mode 4 padrão de 256×192 decodifica tiles 8×8 de quatro planos de bits. A name table little-endian fornece índice de tile, H/V flip, palette select e priority. R2 seleciona a base da name table; R8/R9 controlam scroll; R0 controla left-column blank e os locks de scroll. `beginFrame()` captura o V-scroll em R9; `renderBackgroundFrame()` chama esse método e retorna 192×256 índices de paleta com máscara de prioridade por pixel. `getPaletteRGB` converte um dos 32 valores de CRAM para canais RGB de oito bits.
+O fundo Mode 4 padrão de 256×192 decodifica tiles 8×8 de quatro planos de bits. A name table little-endian fornece índice de tile, H/V flip, palette select e priority. R2 seleciona a base da name table; R8 controla scroll horizontal (incluindo fine scroll e blanking da borda esquerda), R9 controla scroll vertical; R7 seleciona a cor border/backdrop na segunda metade da CRAM; R0 controla left-column blank e os locks de scroll. `beginFrame()` captura o V-scroll em R9; `renderBackgroundFrame()` chama esse método e retorna 192×256 índices de paleta com máscara de prioridade por pixel. `getPaletteRGB` converte um dos 32 valores de CRAM para canais RGB de oito bits.
 
 Sprites Mode 4:
 - SAT base é selecionada por R5; tabela Y de 64 entradas, terminador $D0 e pares X/padrão em SAT+$80.
