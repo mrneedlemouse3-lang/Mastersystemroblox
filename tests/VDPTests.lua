@@ -340,7 +340,7 @@ local function run()
         expectEqual(sms1Pixels[9], 17, "SMS1 first sprite starts at X=8")
         expectEqual(sms1Pixels[10], 17, "SMS1 first sprite is horizontally magnified")
         expectEqual(sms1Pixels[73], 17, "SMS1 fifth sprite begins at X=72")
-        expectEqual(sms1Pixels[74], 0, "SMS1 fifth sprite is not horizontally magnified")
+        expectEqual(sms1Pixels[81], 0, "SMS1 fifth sprite is not horizontally magnified")
 
         local sms2 = VDP.new({ hardwareProfile = "sms2" })
         local sms2Ports = IOPortBus.new()
@@ -352,7 +352,7 @@ local function run()
             { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xD0 },
             { 8, 1, 24, 1, 40, 1, 56, 1, 72, 1 })
         local sms2Pixels = sms2:renderSpriteLine(0)
-        expectEqual(sms2Pixels[74], 17, "SMS2 fifth sprite is horizontally magnified")
+        expectEqual(sms2Pixels[81], 17, "SMS2 fifth sprite is horizontally magnified")
     end
 
     -- R0 bit 5 blanks sprite output in the left column while preserving
