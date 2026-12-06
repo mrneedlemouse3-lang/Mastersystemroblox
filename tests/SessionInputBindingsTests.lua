@@ -248,8 +248,6 @@ local function run()
     expectEqual(#service.unbound, 6,
         "destroy unbinds all six controller actions")
     expectEqual(bindings:destroy(), true, "destroy is idempotent")
-    local afterDestroy = service:fire
-    expectEqual(type(afterDestroy), "function", "fake service remains available")
 
     -- A mid-bind failure removes earlier registrations instead of leaking them.
     local failingService = newContextActionService()
