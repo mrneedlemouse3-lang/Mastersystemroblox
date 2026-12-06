@@ -837,8 +837,8 @@ local function run()
             "CPIR preserves carry")
     end
 
-    -- INI uses decremented B on the upper I/O address lines and stores the
-    -- received byte at (HL) before advancing the memory pointer.
+    -- INI uses the original BC value on the I/O address lines and decrements
+    -- B only after the byte has been sampled.
     do
         local ioBus = { readAddress = nil, value = 0x80 }
         function ioBus:read(address)
@@ -862,8 +862,8 @@ local function run()
         expectEqual(registers:get8("F"), 0x06, "INI flags")
     end
 
-    -- INIR repeats while B remains nonzero, updating the high I/O address byte
-    -- on each pass and stopping with a normal 16-T-state final iteration.
+    -- INIR repeats while B remains nonzero. Each pass addresses the port with
+    -- that iteration's original BC, then decrements B.
     do
         local ioBus = { readAddresses = {}, value = 0x80 }
         function ioBus:read(address)
