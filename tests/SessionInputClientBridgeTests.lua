@@ -46,6 +46,23 @@ local function newRemote()
     return { OnClientEvent = newSignal() }
 end
 
+local function newReplayRemote()
+    local remote = { requests = {} }
+    function remote:InvokeServer(houseId)
+        table.insert(self.requests, houseId)
+        if houseId == "house-a" then
+            return true, {
+                houseId = houseId,
+                sessionId = 8,
+                events = {},
+                snapshot = { sessionId = 8 },
+            }
+        end
+        return false, "not_allowed_to_watch"
+    end
+    return remote
+end
+
 local function newSnapshot(houseId, sessionId, revision, p1UserId, p1Epoch)
     local function newState()
         return {
@@ -148,6 +165,7 @@ local function run()
         houseId = "house-a",
         sessionUpdateRemote = sessionRemote,
         requestResultRemote = resultRemote,
+        replaySnapshotRemote = newReplayRemote(),
         leaveSessionRemote = leaveRemote,
         sender = sender,
         router = router,
@@ -185,6 +203,11 @@ local function run()
         "new active player membership refreshes held physical controls")
     expectEqual(bridge:getSnapshot().sender.active, true,
         "bridge reports active local player membership")
+    local replayRequested, replaySnapshot = bridge:requestReplaySnapshot()
+    expectEqual(replayRequested, true,
+        "bridge retrieves the server's authorized replay snapshot")
+    expectEqual(replaySnapshot.sessionId, 8,
+        "replay snapshot is returned to the client caller")
 
     local p1InputSnapshot = newSnapshot("house-a", 8, 2, 101, 22)
     sessionRemote.OnClientEvent:Fire("house-a", {
@@ -259,6 +282,12 @@ local function run()
         "listener failure reason is stable")
     expectEqual(failingSession.OnClientEvent:activeCount(), 0,
         "first listener is disconnected after partial startup")
+    local unavailableReplay, unavailableReason =
+        failingBridge:requestReplaySnapshot()
+    expectEqual(unavailableReplay, false,
+        "bridge without replay remote reports the unavailable feature")
+    expectEqual(unavailableReason, "replay_remote_unavailable",
+        "missing replay remote reason is stable")
     expectEqual(failingBridge:destroy(), true,
         "failed bridge can be destroyed")
 

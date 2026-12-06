@@ -9,6 +9,10 @@ local function isClientRemote(remote)
         and type(remote.OnClientEvent.Connect) == "function"
 end
 
+local function isReplayRemote(remote)
+    return remote ~= nil and type(remote.InvokeServer) == "function"
+end
+
 local function disconnect(connection)
     if connection == nil then
         return true
@@ -29,6 +33,9 @@ function SessionInputClientBridge.new(options)
         "SessionUpdate RemoteEvent with OnClientEvent is required")
     assert(isClientRemote(options.requestResultRemote),
         "RequestResult RemoteEvent with OnClientEvent is required")
+    assert(options.replaySnapshotRemote == nil
+        or isReplayRemote(options.replaySnapshotRemote),
+        "replaySnapshotRemote must be a RemoteFunction when supplied")
 
     local sender = options.sender
     assert(type(sender) == "table"
@@ -58,6 +65,7 @@ function SessionInputClientBridge.new(options)
     self.houseId = options.houseId
     self.sessionUpdateRemote = options.sessionUpdateRemote
     self.requestResultRemote = options.requestResultRemote
+    self.replaySnapshotRemote = options.replaySnapshotRemote
     self.leaveSessionRemote = options.leaveSessionRemote
     self.sender = sender
     self.router = router
@@ -233,6 +241,40 @@ function SessionInputClientBridge:start()
     self.started = true
     self.lastError = nil
     return true
+end
+
+-- Request the server's bounded input timeline. Authorization is checked again
+-- by SessionService using the invoking Player and current house membership.
+function SessionInputClientBridge:requestReplaySnapshot()
+    if self.destroyed then
+        return false, "destroyed"
+    end
+    if self.replaySnapshotRemote == nil then
+        return false, "replay_remote_unavailable"
+    end
+
+    local invoked, allowed, replayOrReason = pcall(
+        self.replaySnapshotRemote.InvokeServer,
+        self.replaySnapshotRemote,
+        self.houseId
+    )
+    if not invoked then
+        self.lastError = "replay_request_failed"
+        return false, self.lastError
+    end
+    if allowed ~= true then
+        return false, replayOrReason or "replay_not_allowed"
+    end
+    if type(replayOrReason) ~= "table"
+        or replayOrReason.houseId ~= self.houseId
+        or type(replayOrReason.events) ~= "table"
+        or type(replayOrReason.snapshot) ~= "table" then
+        self.lastError = "invalid_replay_snapshot"
+        return false, self.lastError
+    end
+
+    self.lastError = nil
+    return true, replayOrReason
 end
 
 -- Fire this only after start() installed the listeners.

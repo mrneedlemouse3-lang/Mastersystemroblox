@@ -122,6 +122,7 @@ SessionInputClientBridge conecta os dois RemoteEvents de cliente aos três adapt
         houseId = houseId,
         sessionUpdateRemote = sessionRemotes.SessionUpdate,
         requestResultRemote = sessionRemotes.RequestResult,
+        replaySnapshotRemote = sessionRemotes.GetReplaySnapshot,
         leaveSessionRemote = sessionRemotes.LeaveSession,
         sender = inputSender,
         router = inputRouter,
@@ -133,6 +134,8 @@ SessionInputClientBridge conecta os dois RemoteEvents de cliente aos três adapt
     assert(bridge:start())
 
 Chame start() antes de enviar StartSession, WatchHouse ou JoinPlayer2, para que o cliente não perca o snapshot inicial. O bridge filtra atualizações de outras casas, aplica SessionUpdate primeiro ao router (Machine) e depois ao sender, e encaminha RequestResult de input à reconciliação de sequências/rejeições. Resultados de outras operações são passados a onRequestResult. Ao entrar em uma vaga ou receber nova inputEpoch, chama bindings:refresh() para reconciliar teclas que continuam pressionadas; eventos comuns não reabrem controles.
+
+requestReplaySnapshot() chama GetReplaySnapshot:InvokeServer(houseId), se esse RemoteFunction opcional foi configurado. O servidor valida novamente casa, acesso e papel de sessão e devolve apenas o histórico limitado daquela sessão. historyComplete indica se o início permanece retido; false significa que o prefixo inicial foi removido e replay integral desde power-on não é possível com esse histórico.
 
 leave() envia LeaveSession para a casa configurada. A camada chamadora coordena o encerramento; destroy() interrompe os listeners e destrói bindings, router e sender injetados. O bridge assume ownership desses três objetos. stop() desconecta os listeners sem destruir os componentes e permite start() novamente.
 
