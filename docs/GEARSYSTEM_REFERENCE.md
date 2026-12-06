@@ -312,3 +312,17 @@ Regras assumidas no perfil NMOS Zilog desta implementação:
 
 O código e Z80CPUTests.lua agora verificam a separação entre BIT (HL) e BIT indexado, LDIR/LDDR repetidos e finais, CPI/CPD e CPIR/CPDR, e MEMPTR de entrada/saída em bloco. Isso é uma implementação de uma referência NMOS, não uma afirmação de uniformidade entre todos os fabricantes. A validação final deve executar z80memptr da suite z80test e comparar em pelo menos um Zilog NMOS conhecido; os testes Luau atuais foram apenas escritos/revistos estaticamente.
 
+
+## Q latch — flags não documentadas de SCF/CCF
+
+Q é um latch interno inferido a partir do comportamento do Z80 NMOS; não é um registrador programável exposto ao software. Para o perfil Zilog NMOS, a referência de flags usa X/Y = ((Q XOR F) OR A) AND $28 ao executar SCF/CCF. Q recebe o valor de F após uma instrução que escreve explicitamente o registrador de flags; fica em zero depois de instruções que não escrevem F. POP AF e EX AF,AF' movem valores entre registradores, mas não contam como escritas da ULA e deixam Q em zero.
+
+Há uma exceção observada para prefixos: DD/FD antes de SCF/CCF fazem a instrução prefixada ver Q=0, mesmo que a instrução anterior tenha escrito F. O comportamento é importante para sequências de código deliberadamente construídas para identificar variantes de CPU. As diferenças entre Zilog NMOS, alguns Zilog CMOS, NEC e SGS/ST significam que um perfil de CPU deve ser selecionável caso a fidelidade a cada revisão seja necessária.
+
+Fontes:
+- [hoglet67/Z80Decoder — Undocumented Flags, SCF/CCF](https://github.com/hoglet67/Z80Decoder/wiki/Undocumented-Flags): padrão observado no Zilog NMOS e diferença entre Zilog/NEC/SGS/ST.
+- [Z80Decoder — Unstable CCF/SCF Behaviour](https://github.com/hoglet67/Z80Decoder/wiki/Unstable-CCF-SCF-Behaviour): resultados medidos em Zilog NMOS/CMOS e NEC/SGS, incluindo dependência do Q.
+- [Z80 from Schematics — known differences, Q and prefixes](https://github.com/rejunity/z80-from-schematics/blob/main/docs/known-differences.md): análise recente do Q, EX AF,AF' e da limpeza de Q por prefixos DD/FD/ED/CB.
+- [ZOT — Q register model](https://github.com/antirez/ZOT/blob/main/z80-specs/z80_reference.md): fórmula de Q e comportamento esperado para SCF/CCF.
+
+A implementação Luau rastreia escritas explícitas em F (não mera alteração numérica): o valor escrito é guardado em Q; a ausência de escrita limpa Q. O executor calcula X/Y de SCF/CCF pela fórmula acima, limpa o contexto anterior para DD/FD, expõe getQ() para diagnóstico e inclui q no snapshot de Machine. Os testes escritos cobrem CP com F numericamente inalterado, NOP, POP AF, EX AF,AF', SCF/CCF e DD/FD SCF/CCF. Eles ainda não foram executados em Luau/Roblox Studio; a suite z80ccf/z80ccfscr e comparação de hardware continuam necessárias.
