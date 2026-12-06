@@ -41,3 +41,8 @@ O módulo ainda não é uma CPU Z80: não decodifica opcodes, não administra os
 O repositório Gearsystem declara GPL-3.0 e inclui o arquivo LICENSE. A consulta técnica não concede uma licença diferente daquela do upstream. Não copiar nem traduzir arquivos do upstream para este projeto sem registrar precisamente os arquivos de origem, manter os avisos de copyright e cumprir as condições da GPL-3.0 aplicáveis à redistribuição de versões modificadas.
 
 A licença final do Gearsystem for Roblox ainda precisa ser decidida antes de distribuir uma versão pública. A compatibilidade com a plataforma Roblox e o modelo de distribuição da experiência devem ser avaliados antes de incorporar código derivado do upstream. Este documento é um registro técnico, não um parecer jurídico.
+
+
+## Estado adicional da adaptação Luau
+
+A implementação independente de Z80Registers.lua foi estruturada com os pares e o estado de interrupções separados do executor. O perfil de reset é documentado no módulo e nos testes; os métodos EX AF/EXX e o incremento de R foram testados por casos determinísticos.
