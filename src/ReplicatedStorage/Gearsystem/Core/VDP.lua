@@ -300,6 +300,13 @@ function VDP:renderBackgroundLine(scanline)
     local hideLeftColumn = bit32.band(register0, 0x20) ~= 0
     local verticalScrollLocked = bit32.band(register0, 0x80) ~= 0
 
+    local cachedTileX = -1
+    local cachedTileY = -1
+    local cachedLocalY = -1
+    local cachedColors = {}
+    local cachedPriority = {}
+    local cachedTileAttributes = 0
+
     for screenX = 0, SCREEN_WIDTH - 1 do
         if not (hideLeftColumn and screenX < TILE_SIZE)
             and not (fineScroll > 0 and screenX < fineScroll) then
@@ -313,25 +320,43 @@ function VDP:renderBackgroundLine(scanline)
             local tileY = math.floor(sourceY / TILE_SIZE)
             local localX = sourceX % TILE_SIZE
             local localY = sourceY % TILE_SIZE
-            local attributes = self:_readNameTableEntry(tileX, tileY)
 
-            local tileIndex = bit32.band(attributes, 0x01FF)
-            local horizontalFlip = bit32.band(attributes, 0x0200) ~= 0
-            local verticalFlip = bit32.band(attributes, 0x0400) ~= 0
-            local useSpritePalette = bit32.band(attributes, 0x0800) ~= 0
-            local tilePriority = bit32.band(attributes, 0x1000) ~= 0
-
-            if horizontalFlip then
-                localX = 7 - localX
-            end
-            if verticalFlip then
-                localY = 7 - localY
+            if tileX ~= cachedTileX or tileY ~= cachedTileY then
+                cachedTileX = tileX
+                cachedTileY = tileY
+                cachedTileAttributes = self:_readNameTableEntry(tileX, tileY)
+                cachedLocalY = -1
             end
 
-            local color = self:_readMode4Pixel(tileIndex, localX, localY)
-            local paletteIndex = (useSpritePalette and 16 or 0) + color
-            pixels[screenX + 1] = paletteIndex
-            priority[screenX + 1] = tilePriority and color ~= 0
+            if localY ~= cachedLocalY then
+                local attributes = cachedTileAttributes
+                local tileIndex = bit32.band(attributes, 0x01FF)
+                local horizontalFlip = bit32.band(attributes, 0x0200) ~= 0
+                local verticalFlip = bit32.band(attributes, 0x0400) ~= 0
+                local paletteBase = bit32.band(attributes, 0x0800) ~= 0 and 16 or 0
+                local tilePriority = bit32.band(attributes, 0x1000) ~= 0
+                local patternRow = verticalFlip and (7 - localY) or localY
+                local patternAddress = tileIndex * TILE_BYTES + patternRow * 4
+                local plane0 = self.vram[patternAddress + 1]
+                local plane1 = self.vram[patternAddress + 2]
+                local plane2 = self.vram[patternAddress + 3]
+                local plane3 = self.vram[patternAddress + 4]
+
+                for pixelX = 0, 7 do
+                    local patternX = horizontalFlip and (7 - pixelX) or pixelX
+                    local bitIndex = 7 - patternX
+                    local color = getBit(plane0, bitIndex)
+                        + getBit(plane1, bitIndex) * 2
+                        + getBit(plane2, bitIndex) * 4
+                        + getBit(plane3, bitIndex) * 8
+                    cachedColors[pixelX + 1] = paletteBase + color
+                    cachedPriority[pixelX + 1] = tilePriority and color ~= 0
+                end
+                cachedLocalY = localY
+            end
+
+            pixels[screenX + 1] = cachedColors[localX + 1]
+            priority[screenX + 1] = cachedPriority[localX + 1]
         end
     end
 
