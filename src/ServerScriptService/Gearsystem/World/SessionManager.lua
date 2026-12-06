@@ -94,6 +94,7 @@ function SessionManager.new(options)
     self.canJoinPlayer2 = options.canJoinPlayer2
     self.canWatchHouse = options.canWatchHouse
     self.sessions = {}
+    self.activePlayerHouseByUserId = {}
     self.nextSessionId = 0
     self.nextInputEpoch = 0
     return self
@@ -116,6 +117,9 @@ function SessionManager:startSession(houseId, ownerUserId, gameId)
     end
     if self.sessions[houseId] ~= nil then
         return false, "session_exists"
+    end
+    if self.activePlayerHouseByUserId[ownerUserId] ~= nil then
+        return false, "player_already_in_session"
     end
 
     local ownerAuthorized, ownerReason = authorized(
@@ -163,6 +167,7 @@ function SessionManager:startSession(houseId, ownerUserId, gameId)
     }
 
     self.sessions[houseId] = session
+    self.activePlayerHouseByUserId[ownerUserId] = houseId
     return true, self:getSnapshot(houseId)
 end
 
@@ -184,6 +189,9 @@ function SessionManager:joinPlayer2(houseId, userId)
     if session.p2UserId ~= nil then
         return false, "player2_occupied"
     end
+    if self.activePlayerHouseByUserId[userId] ~= nil then
+        return false, "player_already_in_session"
+    end
 
     local joinAuthorized, joinReason = authorized(
         self.canJoinPlayer2, houseId, userId
@@ -200,6 +208,7 @@ function SessionManager:joinPlayer2(houseId, userId)
     session.inputStates[userId] = newInputState()
     session.lastInputSequences[userId] = -1
     session.inputEpochs[userId] = self:_allocateInputEpoch()
+    self.activePlayerHouseByUserId[userId] = houseId
     session.revision = session.revision + 1
     return true, self:getSnapshot(houseId)
 end
@@ -319,6 +328,7 @@ function SessionManager:leave(houseId, userId)
         session.inputStates[userId] = nil
         session.lastInputSequences[userId] = nil
         session.inputEpochs[userId] = nil
+        self.activePlayerHouseByUserId[userId] = nil
         session.revision = session.revision + 1
         return true, {
             eventType = "player2_left",
@@ -339,6 +349,7 @@ function SessionManager:leave(houseId, userId)
         session.inputStates[userId] = nil
         session.lastInputSequences[userId] = nil
         session.inputEpochs[userId] = nil
+        self.activePlayerHouseByUserId[userId] = nil
         session.inputStates[promotedUserId] = promotedState
         session.revision = session.revision + 1
 
@@ -351,12 +362,48 @@ function SessionManager:leave(houseId, userId)
         }
     end
 
+    self.activePlayerHouseByUserId[userId] = nil
     self.sessions[houseId] = nil
     return true, {
         eventType = "session_ended",
         houseId = houseId,
         sessionId = session.sessionId,
     }
+end
+
+function SessionManager:removeUserFromAllSessions(userId)
+    if not isValidUserId(userId) then
+        return false, "invalid_user_id"
+    end
+
+    -- Collect first so leave() can safely remove sessions while processing.
+    local houseIds = {}
+    for houseId, session in pairs(self.sessions) do
+        if session.p1UserId == userId or session.p2UserId == userId
+            or session.spectators[userId] == true then
+            table.insert(houseIds, houseId)
+        end
+    end
+
+    local changes = {}
+    for _, houseId in ipairs(houseIds) do
+        local removed, event = self:leave(houseId, userId)
+        if removed then
+            table.insert(changes, {
+                houseId = houseId,
+                event = event,
+            })
+        end
+    end
+
+    return true, changes
+end
+
+function SessionManager:getActivePlayerHouseId(userId)
+    if not isValidUserId(userId) then
+        return nil
+    end
+    return self.activePlayerHouseByUserId[userId]
 end
 
 function SessionManager:getRole(houseId, userId)

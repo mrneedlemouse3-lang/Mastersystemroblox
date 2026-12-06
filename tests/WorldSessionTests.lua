@@ -15,6 +15,8 @@ local function run()
     local owners = {
         ["house-one"] = 101,
         ["house-two"] = 111,
+        ["house-three"] = 121,
+        ["house-four"] = 202,
     }
     local games = {
         duo = {
@@ -215,6 +217,76 @@ local function run()
         "ended session is removed from the registry")
     expectEqual(manager:getSnapshot("house-one").sessionId, originalSessionId,
         "ending another house does not affect the first session")
+
+    -- One player cannot control two houses at once, but spectators may watch
+    -- more than one session and are removed from every session on disconnect.
+    local thirdStarted, thirdSnapshot = manager:startSession(
+        "house-three", 121, "duo"
+    )
+    expectEqual(thirdStarted, true, "third house starts an independent duo session")
+    expectEqual(manager:getActivePlayerHouseId(202), "house-one",
+        "promoted player remains assigned to the first house")
+    local crossHouseJoin, crossHouseReason = manager:joinPlayer2(
+        "house-three", 202
+    )
+    expectEqual(crossHouseJoin, false,
+        "active P1 cannot join another house as P2")
+    expectEqual(crossHouseReason, "player_already_in_session",
+        "cross-house player role rejection")
+    local crossHouseStart
+    crossHouseStart, crossHouseReason = manager:startSession(
+        "house-four", 202, "duo"
+    )
+    expectEqual(crossHouseStart, false,
+        "active P1 cannot start another house session")
+    expectEqual(crossHouseReason, "player_already_in_session",
+        "cross-house session start rejection")
+
+    local secondWatch
+    secondWatch, snapshot = manager:addSpectator("house-three", 303)
+    expectEqual(secondWatch, true, "spectator can watch a second house")
+    expectEqual(snapshot.spectatorCount, 1, "second house spectator registered")
+    local cleaned, disconnectEvents = manager:removeUserFromAllSessions(303)
+    expectEqual(cleaned, true, "disconnect cleanup accepts a valid user")
+    expectEqual(#disconnectEvents, 2,
+        "disconnect cleanup removes spectator from both houses")
+    expectEqual(manager:getRole("house-one", 303), nil,
+        "disconnected spectator is removed from the first house")
+    expectEqual(manager:getRole("house-three", 303), nil,
+        "disconnected spectator is removed from the third house")
+    expectEqual(manager:getSnapshot("house-one").spectatorCount, 0,
+        "first house spectator count is updated")
+    expectEqual(manager:getSnapshot("house-three").spectatorCount, 0,
+        "third house spectator count is updated")
+
+    -- Once the active player leaves, the P2 slot in another house can be used.
+    left, leaveEvent = manager:leave("house-one", 202)
+    expectEqual(left, true, "final active player can leave first house")
+    expectEqual(leaveEvent.eventType, "session_ended",
+        "first house session ends after its last player leaves")
+    expectEqual(manager:getActivePlayerHouseId(202), nil,
+        "ending a session releases the player's active-house lock")
+    joined, snapshot = manager:joinPlayer2("house-three", 202)
+    expectEqual(joined, true, "released player can join another house")
+    expectEqual(manager:getActivePlayerHouseId(202), "house-three",
+        "new P2 membership is tracked globally")
+
+    cleaned, disconnectEvents = manager:removeUserFromAllSessions(121)
+    expectEqual(cleaned, true, "P1 disconnect cleanup succeeds")
+    expectEqual(#disconnectEvents, 1, "P1 disconnect reports its house event")
+    expectEqual(disconnectEvents[1].event.eventType, "player_promoted",
+        "disconnect promotes P2 instead of ending the game")
+    expectEqual(manager:getActivePlayerHouseId(121), nil,
+        "departing P1 active-house lock is released")
+    expectEqual(manager:getActivePlayerHouseId(202), "house-three",
+        "promoted P2 retains the active-house lock")
+
+    cleaned, disconnectEvents = manager:removeUserFromAllSessions(202)
+    expectEqual(cleaned, true, "promoted player's disconnect cleanup succeeds")
+    expectEqual(disconnectEvents[1].event.eventType, "session_ended",
+        "last player's disconnect ends the remaining session")
+    expectEqual(manager:getActivePlayerHouseId(202), nil,
+        "last player disconnect releases the active-house lock")
 
     return true
 end
