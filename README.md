@@ -4,19 +4,19 @@ Projeto de emulador Sega Master System em Luau para Roblox, com uma experiência
 
 ## Estrutura
 
-- `src/ReplicatedStorage/Gearsystem/Core` — núcleo de emulação (Z80, memória/barramento, cartucho, VDP, PSG e FM opcional).
-- `src/ServerScriptService/Gearsystem/World` — casas, sessões, jogadores P1/P2 e espectadores.
-- `src/StarterPlayer/StarterPlayerScripts/Gearsystem/Interface` — menus, biblioteca, controles e apresentação nas TVs/telões.
-- `tests` — estratégia e futura suíte de validação.
-- `docs/ARCHITECTURE.md` — arquitetura, responsabilidades e modelo de execução.
+- src/ReplicatedStorage/Gearsystem/Core — núcleo de emulação (Z80, memória/barramento, cartucho, VDP, PSG e FM opcional).
+- src/ServerScriptService/Gearsystem/World — casas, sessões, jogadores P1/P2 e espectadores.
+- src/StarterPlayer/StarterPlayerScripts/Gearsystem/Interface — menus, biblioteca, controles e apresentação nas TVs/telões.
+- tests — testes determinísticos iniciais e critérios de validação.
+- docs/ARCHITECTURE.md — arquitetura, mapa de memória e responsabilidades.
 
 ## Estado atual
 
-Neste momento o repositório contém a estrutura inicial e documentação de arquitetura. O emulador ainda não está implementado nem validado em Roblox Studio. Não considerar esta base executável como emulador até que CPU, memória/cartucho, VDP, áudio e integração tenham testes executados.
+A base inicial agora contém RAM de trabalho, barramento de memória Z80 e paginação ROM pelo mapper Sega padrão, além de módulos de teste sintéticos. Ainda não há CPU Z80, VDP, áudio ou integração jogável, e os testes ainda precisam ser executados em Luau CLI ou Roblox Studio. Não considerar esta base um emulador executável até que os componentes de hardware e a integração sejam implementados e validados.
 
 ## Desenvolvimento
 
-O projeto usa um mapeamento inicial para Rojo em `default.project.json`. Os scripts Luau e testes serão adicionados incrementalmente, com commits pequenos e verificáveis.
+O projeto usa um mapeamento inicial para Rojo em default.project.json. Os scripts Luau e testes serão adicionados incrementalmente, com commits pequenos e verificáveis.
 
 ## ROMs e licenciamento
 
