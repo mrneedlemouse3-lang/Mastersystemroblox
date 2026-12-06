@@ -23,18 +23,16 @@ local function expectEqual(actual, expected, label)
 end
 
 local function createMachine(program, initialState)
+    -- Sparse memory keeps each test fixture small; unwritten bytes read as 0.
     local memory = {}
-    for address = 0, 0xFFFF do
-        memory[address] = 0x00
-    end
     for address, value in pairs(program) do
-        memory[address] = value
+        memory[address % 0x10000] = value
     end
 
     local bus = {}
 
     function bus:read(address)
-        return memory[address % 0x10000]
+        return memory[address % 0x10000] or 0x00
     end
 
     function bus:write(address, value)
@@ -198,6 +196,26 @@ local function run()
         expectEqual(registers:get16("HL"), 0x1000, "ADD HL,BC result")
         expectEqual(registers:get8("F"), FLAG.S + FLAG.Z + FLAG.PV + FLAG.H,
             "ADD HL,BC flags")
+    end
+
+
+    -- PUSH/POP store low then high on the ascending stack addresses.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xC5, -- PUSH BC
+            [1] = 0xC1, -- POP BC
+        }, { BC = 0x1234 })
+        local registers = cpu:getRegisters()
+
+        expectEqual(cpu:step(), 11, "PUSH BC T-states")
+        expectEqual(registers:get16("SP"), 0xDFEE, "PUSH BC SP")
+        expectEqual(memory[0xDFEE], 0x34, "PUSH BC low byte")
+        expectEqual(memory[0xDFEF], 0x12, "PUSH BC high byte")
+
+        registers:set16("BC", 0x0000)
+        expectEqual(cpu:step(), 10, "POP BC T-states")
+        expectEqual(registers:get16("BC"), 0x1234, "POP BC value")
+        expectEqual(registers:get16("SP"), 0xDFF0, "POP BC restores SP")
     end
 
     -- RST $38 pushes the byte after the opcode and jumps to the vector.
