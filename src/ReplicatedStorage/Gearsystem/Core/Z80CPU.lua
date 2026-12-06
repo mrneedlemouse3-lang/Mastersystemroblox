@@ -21,6 +21,7 @@ local FLAG = Z80ALU.Flags
 local BYTE_REGISTERS = { "B", "C", "D", "E", "H", "L", false, "A" }
 local PAIR_REGISTERS = { "BC", "DE", "HL", "SP" }
 local STACK_PAIRS = { "BC", "DE", "HL", "AF" }
+local CB_ROTATIONS = { "RLC", "RRC", "RL", "RR", "SLA", "SRA", "SLL", "SRL" }
 local CONDITION_CODES = {
     function(f) return bit32.band(f, FLAG.Z) == 0 end, -- NZ
     function(f) return bit32.band(f, FLAG.Z) ~= 0 end, -- Z
@@ -311,6 +312,47 @@ function Z80CPU:_relativeJump(displacement)
     self.registers:set16("WZ", destination)
 end
 
+function Z80CPU:_executeCB(prefixAddress)
+    local cbOpcode, opcodeAddress = self:_fetchOpcode()
+    local group = math.floor(cbOpcode / 0x40)
+    local operation = math.floor(cbOpcode / 8) % 8
+    local registerCode = cbOpcode % 8
+    local isMemory = registerCode == 6
+    local address = isMemory and self.registers:get16("HL") or nil
+    local value = self:_readByteRegister(registerCode)
+    local registers = self.registers
+
+    if group == 0 then
+        local result, flags = Z80ALU.rotateShift(
+            value,
+            registers:get8("F"),
+            CB_ROTATIONS[operation + 1]
+        )
+        self:_writeByteRegister(registerCode, result)
+        registers:set8("F", flags)
+        return isMemory and 15 or 8
+    elseif group == 1 then
+        -- BIT (HL) exposes address-high bits on the undocumented X/Y flags.
+        -- Register BIT instructions source X/Y from the tested register.
+        local undocumentedSource = isMemory and math.floor(address / 0x100)
+            or value
+        local _, flags = Z80ALU.testBit(
+            value,
+            operation,
+            registers:get8("F"),
+            undocumentedSource
+        )
+        registers:set8("F", flags)
+        return isMemory and 12 or 8
+    elseif group == 2 then
+        self:_writeByteRegister(registerCode, Z80ALU.resetBit(value, operation))
+        return isMemory and 15 or 8
+    end
+
+    self:_writeByteRegister(registerCode, Z80ALU.setBit(value, operation))
+    return isMemory and 15 or 8
+end
+
 function Z80CPU:_executeED(prefixAddress)
     local extendedOpcode = self:_fetchOpcode()
     local registers = self.registers
@@ -360,8 +402,10 @@ end
 function Z80CPU:_execute(opcode, opcodeAddress)
     local registers = self.registers
 
-    -- Z80 extended instruction group.
-    if opcode == 0xED then
+    -- Z80 extended instruction groups.
+    if opcode == 0xCB then
+        return self:_executeCB(opcodeAddress)
+    elseif opcode == 0xED then
         return self:_executeED(opcodeAddress)
     end
 
