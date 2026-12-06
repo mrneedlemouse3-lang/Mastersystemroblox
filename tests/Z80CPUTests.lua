@@ -963,7 +963,7 @@ local function run()
             "INIR sets Z when B becomes zero")
     end
 
-    -- OUTI uses BC before decrementing B, outputs (HL), then advances HL.
+    -- OUTI decrements B after reading (HL), then uses the new B in the port address.
     do
         local ioBus = { writeAddress = nil, writeValue = nil }
         function ioBus:read(_)
@@ -980,7 +980,7 @@ local function run()
         }, { BC = 0x0210, HL = 0xC100 }, ioBus)
         local registers = cpu:getRegisters()
         expectEqual(cpu:step(), 16, "OUTI T-states")
-        expectEqual(ioBus.writeAddress, 0x0210, "OUTI port address uses original BC")
+        expectEqual(ioBus.writeAddress, 0x0110, "OUTI port address uses decremented B")
         expectEqual(ioBus.writeValue, 0x7F, "OUTI outputs memory byte")
         expectEqual(registers:get16("BC"), 0x0110, "OUTI decrements B")
         expectEqual(registers:get16("HL"), 0xC101, "OUTI increments HL")
@@ -1011,7 +1011,7 @@ local function run()
         expectEqual(registers:get16("WZ"), 0x030F, "IND MEMPTR is original BC minus one")
     end
 
-    -- OUTD sends to original BC, then computes MEMPTR from decremented BC - 1.
+    -- OUTD uses decremented B on the port address and decremented BC - 1 for MEMPTR.
     do
         local ioBus = { writeAddress = nil, writeValue = nil }
         function ioBus:read(_)
@@ -1027,15 +1027,15 @@ local function run()
         }, { BC = 0x0310, HL = 0xC100 }, ioBus)
         local registers = cpu:getRegisters()
         expectEqual(cpu:step(), 16, "OUTD T-states")
-        expectEqual(ioBus.writeAddress, 0x0310, "OUTD original BC port address")
+        expectEqual(ioBus.writeAddress, 0x0210, "OUTD port address uses decremented B")
         expectEqual(ioBus.writeValue, 0x80, "OUTD outputs sampled memory byte")
         expectEqual(registers:get16("BC"), 0x0210, "OUTD decrements B")
         expectEqual(registers:get16("HL"), 0xC0FF, "OUTD decrements HL")
         expectEqual(registers:get16("WZ"), 0x020F, "OUTD MEMPTR is decremented BC minus one")
     end
 
-    -- OTIR retains the OUTI MEMPTR rule on every transfer rather than using
-    -- the PC-relative MEMPTR value used by repeating compare instructions.
+    -- OTIR decrements B before each output; each output uses the current
+    -- decremented B in the high port-address byte.
     do
         local ioBus = { addresses = {}, values = {} }
         function ioBus:read(_)
@@ -1052,12 +1052,12 @@ local function run()
         local registers = cpu:getRegisters()
         cpu.ioBus = ioBus
         expectEqual(cpu:step(), 21, "OTIR repeated iteration T-states")
-        expectEqual(ioBus.addresses[1], 0x0210, "OTIR first port address")
+        expectEqual(ioBus.addresses[1], 0x0110, "OTIR first port address uses decremented B")
         expectEqual(ioBus.values[1], 0x10, "OTIR first output byte")
         expectEqual(registers:get16("BC"), 0x0110, "OTIR decrements B")
         expectEqual(registers:get16("WZ"), 0x0111, "OTIR first-iteration MEMPTR")
         expectEqual(cpu:step(), 16, "OTIR final iteration T-states")
-        expectEqual(ioBus.addresses[2], 0x0110, "OTIR second port address")
+        expectEqual(ioBus.addresses[2], 0x0010, "OTIR second port address uses decremented B")
         expectEqual(ioBus.values[2], 0x20, "OTIR second output byte")
         expectEqual(registers:get16("BC"), 0x0010, "OTIR finishes after B reaches zero")
         expectEqual(registers:get16("WZ"), 0x0011, "OTIR final MEMPTR")
@@ -1132,8 +1132,8 @@ local function run()
         expectEqual(memory[0xC0FF], 0x01, "INDR second stored byte")
     end
 
-    -- OTDR repeats in reverse, using the old BC for the I/O write and the
-    -- decremented BC for the MEMPTR value.
+    -- OTDR repeats in reverse, using the decremented B for the I/O address
+    -- and decremented BC - 1 for MEMPTR.
     do
         local ioBus = { addresses = {}, values = {} }
         function ioBus:read(_)
@@ -1150,12 +1150,12 @@ local function run()
         local registers = cpu:getRegisters()
         cpu.ioBus = ioBus
         expectEqual(cpu:step(), 21, "OTDR repeat T-states")
-        expectEqual(ioBus.addresses[1], 0x0210, "OTDR first port address")
+        expectEqual(ioBus.addresses[1], 0x0110, "OTDR first port address uses decremented B")
         expectEqual(ioBus.values[1], 0x10, "OTDR first byte")
         expectEqual(registers:get16("HL"), 0xC0FF, "OTDR decrements HL")
         expectEqual(registers:get16("WZ"), 0x010F, "OTDR first MEMPTR")
         expectEqual(cpu:step(), 16, "OTDR final T-states")
-        expectEqual(ioBus.addresses[2], 0x0110, "OTDR next port address")
+        expectEqual(ioBus.addresses[2], 0x0010, "OTDR next port address uses decremented B")
         expectEqual(ioBus.values[2], 0x20, "OTDR second byte")
         expectEqual(registers:get16("BC"), 0x0010, "OTDR finishes when B reaches zero")
         expectEqual(registers:get16("WZ"), 0x000F, "OTDR final MEMPTR")
