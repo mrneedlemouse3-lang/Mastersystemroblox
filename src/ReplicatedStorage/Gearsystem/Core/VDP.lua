@@ -5,8 +5,9 @@
     16 KiB VRAM, 32-byte CRAM, registers 0-10, the two-byte control latch,
     VRAM read-ahead, command modes and status/interrupt flags.
 
-    Scanline timing, rendering, sprites and automatic frame interrupt
-    generation are deliberately outside this first hardware slice.
+    Mode 4 background rendering is provided for the standard 192-line mode.
+    Sprite composition, scanline timing and automatic frame interrupt
+    generation remain separate hardware stages.
 ]]
 local VDP = {}
 VDP.__index = VDP
@@ -54,6 +55,7 @@ function VDP:reset()
     self.readBuffer = 0
     self.controlLatch = nil
     self.frameInterruptPending = false
+    self.frameVerticalScroll = 0
     self.spriteOverflow = false
     self.spriteCollision = false
 end
@@ -233,6 +235,11 @@ local function getBit(value, bitIndex)
     return math.floor(value / (2 ^ bitIndex)) % 2
 end
 
+function VDP:beginFrame()
+    -- SMS samples vertical scroll at the start of the active frame.
+    self.frameVerticalScroll = self.registers[10]
+end
+
 function VDP:isMode4Enabled()
     return bit32.band(self.registers[1], 0x04) ~= 0
 end
@@ -257,19 +264,6 @@ function VDP:_readNameTableEntry(tileX, tileY)
     return low + high * 0x100
 end
 
-function VDP:_readMode4Pixel(tileIndex, pixelX, pixelY)
-    local patternAddress = tileIndex * TILE_BYTES + pixelY * 4
-    local bitIndex = 7 - pixelX
-    local color = 0
-
-    for plane = 0, 3 do
-        local planeByte = self.vram[patternAddress + plane + 1]
-        color = color + getBit(planeByte, bitIndex) * (2 ^ plane)
-    end
-
-    return color
-end
-
 -- Renders one 256-pixel background scanline for the standard 192-line Mode 4.
 -- Returns palette indices (0-31) and a per-pixel background-priority mask.
 -- Sprite composition is a separate future stage; color zero remains transparent
@@ -288,7 +282,7 @@ function VDP:renderBackgroundLine(scanline)
 
     local register0 = self.registers[1]
     local horizontalScroll = self.registers[9]
-    local verticalScroll = self.registers[10]
+    local verticalScroll = self.frameVerticalScroll
     local horizontalScrollLocked = bit32.band(register0, 0x40) ~= 0
         and scanline < 16
 
@@ -365,6 +359,7 @@ end
 
 function VDP:renderBackgroundFrame()
     assert(self:isMode4Enabled(), "Mode 4 rendering requires VDP register 0 bit 2")
+    self:beginFrame()
     local framePixels = table.create and table.create(SCREEN_HEIGHT) or {}
     local framePriority = table.create and table.create(SCREEN_HEIGHT) or {}
 
