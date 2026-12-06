@@ -11,7 +11,7 @@ Construir uma implementação Luau de um emulador Sega Master System para Roblox
 
 ## Orquestração da máquina
 
-`Machine.lua` é o ponto de composição de uma instância de console: constrói RAM, SegaMapper, MemoryControl ($3E), memory bus, I/O port bus, VDP, PSG SN76489, portas dos controles e Z80CPU. O método `step()` executa uma instrução/acknowledge inteiro e avança VDP e PSG pelo mesmo T-state total; `runFor()` repete esse ciclo. As portas $3E (e espelhos), $BE/$BF/$7E, $7F, $3F e os espelhos $DC/$DD são conectados durante a construção. A linha INT é sincronizada ao final do avanço VDP, para que o CPU a amostre na próxima fronteira de instrução.
+`Machine.lua` é o ponto de composição de uma instância de console: constrói RAM, SegaMapper, MemoryControl ($3E), memory bus, I/O port bus, VDP, PSG SN76489, portas dos controles e Z80CPU. O método `step()` executa uma instrução/acknowledge inteiro e avança VDP e PSG pelo mesmo T-state total; `runFor()` repete esse ciclo. As portas $3E (e espelhos), $BE/$BF/$7E/$7F, $3F e os espelhos $DC/$DD são conectados durante a construção. Leituras de $7E/$7F vêm do VDP (V/H-counter), enquanto gravações nos mesmos endereços chegam ao PSG SN76489; o barramento permite a composição por direção. Transições reais de saída TH em $3F capturam o H-counter em $7F. A linha INT é sincronizada ao final do avanço VDP, para que o CPU a amostre na próxima fronteira de instrução.
 
 A máquina recebe ROM como vetor de bytes e aceita perfil de região (NTSC/PAL) e revisão VDP (SMS1/SMS2). A saída `getVideoFrame()` é uma matriz de índices de paleta; a camada Roblox ainda deverá converter essa matriz para uma superfície visual. O PSG oferece `getMonoSample()` e, com `sampleRate` opcional, um buffer PCM mono retirado por `drainAudioSamples()`. Os controles são alimentados por `setControllerButton(player, button, pressed)` e lidos pela CPU em $DC/$DD. Este coordenador não faz I/O de arquivos, carregamento de assets nem transmissão de frames por rede.
 
@@ -22,6 +22,7 @@ A máquina recebe ROM como vetor de bytes e aceita perfil de região (NTSC/PAL) 
 3. A rede transporta mudanças de entrada e eventos de sessão em lotes; não transmite frames de vídeo nem envia um RemoteEvent por frame.
 4. TV interna e telão externo apresentam a mesma saída visual da sessão da casa.
 5. A saída de P1 promove P2 sem reiniciar a máquina nem apagar o estado; a saída de P2 libera apenas o segundo slot.
+6. Um espectador tardio pode pedir GetReplaySnapshot quando é membro da sessão; se o histórico ainda contém a sequência inicial, SessionInputTimelineReplayer reconstrói uma Machine nova desde o reset, reproduzindo checkpoints em fronteiras de instrução. Isso não é savestate e não coloca o replay automaticamente no ciclo de vida da casa.
 
 ## Gearsystem Core: mapa inicial de memória
 
@@ -38,7 +39,7 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 - SegaMapper.lua implementa seleção de bancos ROM de 16 KiB e SRAM opcional de cartucho em janelas do slot 2 e C000-FFFF.
 - Bus.lua encaminha leituras/escritas para ROM, SRAM de cartucho sobreposta ou RAM interna. SRAM ativa tem precedência no endereço mapeado e impede a escrita dupla na RAM interna. Consulta MemoryControl para aplicar o gating de cartucho (bit 6) e RAM interna (bit 4).
 - MemoryControl.lua implementa os enables ativos-baixos de $3E, espelhados nas portas pares $00-$3E; o bit 2 controla o acesso ao chip de controles.
-- IOPortBus.lua implementa o espaço independente de I/O Z80 de 16 bits, com dispatch pelos oito bits inferiores, handlers de dispositivos e valor open-bus configurável.
+- IOPortBus.lua implementa o espaço independente de I/O Z80 de 16 bits, com dispatch pelos oito bits inferiores, handlers por direção e composição de leitura/escrita de dispositivos distintos no mesmo endereço; conflitos na mesma direção continuam sendo rejeitados.
 - Z80Registers.lua mantém os pares primários e alternativos, indexadores, contador R e flip-flops/modo de interrupção.
 - Z80ALU.lua implementa operações aritméticas e lógicas puras de 8 bits e devolve as flags ao processador.
 - Z80CPU.lua conecta os módulos anteriores em um executor incremental; aceita um I/O bus opcional para instruções de entrada/saída.
@@ -80,33 +81,33 @@ O status VDP expõe frame pending, line pending, sprite overflow e sprite collis
 
 O VDP aceita `advanceTStates(tStateCount, cpu?)`. O perfil NTSC usa 228 T-states × 262 linhas; PAL usa 230 × 313. A porta $7E devolve o V-counter, com wrap SMS padrão para Mode 4 192-line: NTSC $00–$DA/$D5–$FF; PAL $00–$F2/$BA–$FF.
 
-R10 é aplicado pelo contador raster: HINT fica pendente perto do HBlank (203 T-states arredondados), o contador é processado nas linhas 0–192 e sob underflow nas linhas ativas gera HINT; a primeira linha VBlank é contada, mas o underflow nela é suprimido. Assim, R10 $C0–$FF não gera HINT no modo padrão. VINT fica pendente aproximadamente 202 T-states depois do início da scanline 192. Os eventos são arredondados ao T-state inteiro a partir de medições em master clocks; HCounter e VDP timing sub-T-state continuam pendentes.
+R10 é aplicado pelo contador raster: HINT fica pendente perto do HBlank (203 T-states arredondados), o contador é processado nas linhas 0–192 e sob underflow nas linhas ativas gera HINT; a primeira linha VBlank é contada, mas o underflow nela é suprimido. Assim, R10 $C0–$FF não gera HINT no modo padrão. VINT fica pendente aproximadamente 202 T-states depois do início da scanline 192. Os eventos são arredondados ao T-state inteiro a partir de medições em master clocks. O H-counter modela 171 posições por scanline e a sequência $E9-$FF/$00-$93, com captura do valor nas transições de nível TH de P1/P2; a posição é escalada pelo progresso T-state da linha NTSC/PAL agregada.
 
-A CPU é sincronizada no fim da chamada a `advanceTStates`, e ainda aceita interrupção em fronteiras de instrução completa. O scheduler deve chamar o avanço do VDP após cada `Z80CPU:step()`, passando os T-states consumidos. Não existe ainda callback a cada M-cycle.
+A CPU é sincronizada no fim da chamada a `advanceTStates`, e ainda aceita interrupção em fronteiras de instrução completa. Como Machine avança o VDP após cada instrução, o instante da transição TH dentro de uma instrução OUT é aproximado e não é um latch M-cycle exato. O scheduler deve chamar o avanço do VDP após cada `Z80CPU:step()`, passando os T-states consumidos. Não existe ainda callback a cada M-cycle.
 
-A saída gráfica continua sendo uma matriz de índices de paleta, não uma imagem Roblox; ainda faltam modos 224/240, sincronização HCounter completa, wait states durante display ativo, EditableImage e integração final com Color3.
+A saída gráfica do Core continua sendo uma matriz de índices de paleta. FrameSurface na Interface converte esses índices em pixels RGBA para EditableImage compartilhável entre TV e telão; permissões, orçamento e desempenho precisam ser validados no Roblox Studio. Ainda faltam modos 224/240, wait states durante display ativo e temporização sub-T-state/M-cycle.
 
 ## Mapa inicial de portas I/O do Master System
 
-O I/O bus permite mapear dispositivos por endereço de 8 bits, mantendo o endereço Z80 completo disponível ao handler. A tabela abaixo combina a referência dos dispositivos com o estado dos handlers existentes; posições de light gun ainda não estão latched.
+O I/O bus permite mapear dispositivos por endereço de 8 bits e direção, mantendo o endereço Z80 completo disponível ao handler. A tabela abaixo combina a referência dos dispositivos com o estado dos handlers existentes; o latch TH do H-counter está implementado, mas a aquisição do Light Phaser ainda não está.
 
 | Porta | Direção | Função documentada |
 |---|---|---|
 | $3E | saída | Memory Enables / controle de memória |
 | $3F | saída | Controle das portas de joystick |
 | $7E | entrada | V-counter / posição vertical de light gun (o handler atual retorna V-counter) |
-| $7F | entrada/saída | Gun Spot horizontal / escrita no PSG |
+| $7F | entrada/saída | H-counter capturado por TH (leitura) / escrita no PSG; Gun Spot não implementado |
 | $BE | entrada/saída | Dados do VDP |
 | $BF | entrada/saída | Controle/status do VDP |
 | $DC | entrada | Controle 1 |
 | $DD | entrada | Controle 2 |
 
-Fonte de referência: [SMS Power! — SMS Official Docs, seção Input/Output (I/O) Ports](https://www.smspower.org/Development/SMSOfficialDocs). A tabela considera a descrição geral Master System/Mark III. Os handlers atuais cobrem VCounter, PSG e joypads digitais; light gun, captura TH em resposta à posição de tela, Sports Pad e detalhes de revisão regional continuam pendentes.
+Fonte de referência: [SMS Power! — SMS Official Docs, seção Input/Output (I/O) Ports](https://www.smspower.org/Development/SMSOfficialDocs). A tabela considera a descrição geral Master System/Mark III. Os handlers atuais cobrem V/H-counter, PSG e joypads digitais com latch do H-counter em transições TH; leitura de posição pelo Light Phaser, Sports Pad e detalhes de revisão regional continuam pendentes.
 
 
 ## Áudio Master System — PSG SN76489
 
-O driver `PSG.lua` recebe escritas na porta $7F e implementa o protocolo de latch/data do SN76489: bit 7 escolhe latch versus continuação; bits 6–5 selecionam o canal; bit 4 seleciona tom/ruído versus volume; os quatro bits baixos carregam o dado inicial. Para os canais de tom, o próximo byte preenche os seis bits altos e a seleção de registrador permanece ativa. Os registros de tom são atualizados imediatamente, sem aguardar o byte complementar; o contador ativo continua sua meia-onda e só recarrega com o valor novo quando chega a zero.
+O driver `PSG.lua` recebe escritas nas portas $7E/$7F (espelhos de saída) e implementa o protocolo de latch/data do SN76489: bit 7 escolhe latch versus continuação; bits 6–5 selecionam o canal; bit 4 seleciona tom/ruído versus volume; os quatro bits baixos carregam o dado inicial. Para os canais de tom, o próximo byte preenche os seis bits altos e a seleção de registrador permanece ativa. Os registros de tom são atualizados imediatamente, sem aguardar o byte complementar; o contador ativo continua sua meia-onda e só recarrega com o valor novo quando chega a zero.
 
 O relógio lógico divide a entrada por 16 antes de atualizar os contadores de tom. O divisor de tom tem dez bits; no modelo SMS, valores 0 e 1 mantêm a saída em nível alto, enquanto 2–1023 produzem frequência nominal clock/(32×divisor). A entrada é 3.579.545 Hz em NTSC e 3.546.893 Hz em PAL. O canal de ruído usa divisores internos $10/$20/$40 (com a transição LFSR a cada segunda expiração, nos flancos 0→1) ou transições crescentes do terceiro tom. O modo branco SMS usa um registrador de deslocamento de 16 bits, taps 0 e 3 (máscara $0009) e realimentação no bit 15; o modo periódico realimenta o bit 0. A tabela de volume implementa passos aproximados de 2 dB e mute no valor $F.
 
@@ -116,7 +117,7 @@ O método `advanceTStates()` é independente do Roblox. Opcionalmente, `Machine.
 
 `ControllerPorts.lua` modela entradas ativas-baixas: o hardware reporta 1 quando o botão está solto e 0 quando pressionado. P1 ocupa os seis bits inferiores de $DC; P2 usa os bits 6–7 de $DC e 0–3 de $DD. RESET/CONT permanecem altos no perfil simples sem esses periféricos. O registrador $3F conserva direção e nível de saída; TH input é tratado como pull-up e TH output lê o bit de nível correspondente. O handler é instalado em $DC/$DD e nos intervalos de espelho documentados, e $3F/$espelhos ímpares.
 
-Os controles são definidos externamente por `Machine:setControllerButton(1, "Up", true)` (ou P2). A arquitetura social deve traduzir a propriedade P1/P2 de cada casa em mudanças de entrada para a máquina local; não deve retransmitir frames de áudio/vídeo pelo servidor. Light gun, Sports Pad, captura TH e protocolo TR ainda não estão implementados.
+Os controles são definidos externamente por `Machine:setControllerButton(1, "Up", true)` (ou P2). A escrita em $3F detecta mudanças reais dos níveis de saída TH e aciona o latch do H-counter; isso não implementa aquisição de posição do Light Phaser nem entradas TR. A arquitetura social deve traduzir a propriedade P1/P2 de cada casa em mudanças de entrada para a máquina local; não deve retransmitir frames de áudio/vídeo pelo servidor. Light gun, Sports Pad e protocolos completos de periféricos ainda não estão implementados.
 ## CPU Z80: estado do trabalho
 
 A CPU foi iniciada com uma arquitetura em três unidades:
@@ -137,7 +138,7 @@ A estrutura do estado do processador, as máscaras de flags e as tabelas de cicl
 
 ## Limitações explícitas
 
-Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, BIOS real, slots card/expansão, renderizador Roblox, FM/YM2413 e regras específicas de placas ainda não estão implementados. O VDP tem memória, registradores, renderização Mode 4 e temporização NTSC/PAL agregada com VINT/HINT aproximados; ainda não há HCounter, wait states nem callbacks por M-cycle. O PSG digital SN76489 e os joypads comuns estão conectados, mas a saída PCM ainda não foi ligada a um dispositivo de áudio Roblox e a fidelidade analógica não foi validada. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
+Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, BIOS real, slots card/expansão, renderizador Roblox, FM/YM2413 e regras específicas de placas ainda não estão implementados. O VDP tem memória, registradores, renderização Mode 4, V/H-counter e latch HCounter por TH, além de temporização NTSC/PAL agregada com VINT/HINT aproximados. O instante de captura de TH, os wait states e os callbacks por M-cycle ainda não são exatos. O PSG digital SN76489 e os joypads comuns estão conectados, mas a saída PCM ainda não foi ligada a um dispositivo de áudio Roblox e a fidelidade analógica não foi validada. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
 
 ## Regras de engenharia
 
@@ -149,7 +150,7 @@ Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, 
 
 ## Estado deste commit
 
-O núcleo possui RAM de trabalho, parser TMR SEGA não-invasivo e verificação restrita de checksum para SMS Export/mapper Sega, barramentos separados, mapper Sega com SRAM opcional, executor Z80 parcial com CB completo, mapa ED inteiro decodificado para perfil NMOS e uma primeira fatia DD/FD para IX/IY, VDP Mode 4 com relógio agregado NTSC/PAL, PSG SN76489 digital, joypads ativos-baixos e classe Machine integrada. Há testes sintéticos escritos para CPU, VDP, PSG, controles, cartuchos e integração; a CI compilou os scripts com Luau 0.749, mas as suítes run() ainda precisam ser executadas em ambiente Roblox. Não há compatibilidade comprovada com ROMs reais, VDP/CPU fiel a ciclos, áudio reproduzido na plataforma Roblox ou experiência jogável. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
+O núcleo possui RAM de trabalho, parser TMR SEGA não-invasivo e verificação restrita de checksum para SMS Export/mapper Sega, barramentos separados, mapper Sega com SRAM opcional, executor Z80 parcial com CB completo, mapa ED inteiro decodificado para perfil NMOS e uma primeira fatia DD/FD para IX/IY, VDP Mode 4 com relógio agregado NTSC/PAL, PSG SN76489 digital, joypads ativos-baixos e classe Machine integrada. Há testes determinísticos para CPU, VDP, PSG, controles, cartuchos, sessão/replay e integração; a CI compila os scripts com Luau 0.749 e executa as 23 suítes no Luau CLI. Isso não substitui testes na Engine/Roblox Studio. Ainda não há compatibilidade comprovada com ROMs comerciais/diferentes, VDP/CPU fiel a ciclos, áudio reproduzido na plataforma Roblox ou experiência social jogável de ponta a ponta. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
 
 ## Licenciamento
 
