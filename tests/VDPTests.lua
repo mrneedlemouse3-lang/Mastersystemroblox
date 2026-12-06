@@ -293,7 +293,8 @@ local function run()
         writeVRAM(ports, 0x0060, lowerTile) -- Pattern 3; even pattern 2 selects it as lower tile.
         setSpriteTable(ports, { 0xFF, 0xD0 }, { 32, 3 })
         local lowerHalf = vdp:renderSpriteLine(8)
-        expectEqual(lowerHalf[33], 18, "8x16 sprite selects second pattern tile")
+        expectEqual(lowerHalf[33], 17, "8x16 sprite selects second pattern tile")
+        expectEqual(lowerHalf[40], 18, "8x16 lower tile decodes bitplane one")
 
         writeRegister(ports, 1, 0x41) -- Display + 2x magnification.
         local magnifiedPattern = {}
@@ -328,7 +329,7 @@ local function run()
         setSpriteTable(ports, { 0xFF, 0xD0, 0xFF }, { 12, 1, 12, 1 })
         local pixels, details = vdp:renderSpriteLine(0)
         expectEqual(pixels[5], 17, "sprite shift moves X=12 to X=4")
-        expectEqual(pixels[13], 17, "shifted sprite final pixel")
+        expectEqual(pixels[12], 17, "shifted sprite final pixel")
         expectEqual(pixels[14], 0, "sprite width remains eight")
         expectEqual(details.selectedSpriteCount, 1,
             "Y terminator stops subsequent sprite entries")
