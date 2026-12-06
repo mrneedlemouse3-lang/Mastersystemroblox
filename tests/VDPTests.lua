@@ -313,6 +313,98 @@ local function run()
         expectEqual(magnifiedNextLine[41], 17, "magnified sprite duplicates vertical line")
     end
 
+    -- SMS1 and SMS2 use different horizontal magnification behavior:
+    -- the first four line-buffer sprites expand in SMS1; SMS2 expands all eight.
+    do
+        local function makeZoomPattern(vdp, ports)
+            local pattern = {}
+            for row = 0, 7 do
+                table.insert(pattern, 0xFF)
+                table.insert(pattern, 0)
+                table.insert(pattern, 0)
+                table.insert(pattern, 0)
+            end
+            writeVRAM(ports, 0x0020, pattern)
+        end
+
+        local sms1 = VDP.new({ hardwareProfile = "sms1" })
+        local sms1Ports = IOPortBus.new()
+        sms1:mapToIOBus(sms1Ports)
+        writeRegister(sms1Ports, 0, 0x04)
+        writeRegister(sms1Ports, 1, 0x41)
+        makeZoomPattern(sms1, sms1Ports)
+        setSpriteTable(sms1Ports,
+            { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xD0 },
+            { 8, 1, 24, 1, 40, 1, 56, 1, 72, 1 })
+        local sms1Pixels = sms1:renderSpriteLine(0)
+        expectEqual(sms1Pixels[9], 17, "SMS1 first sprite starts at X=8")
+        expectEqual(sms1Pixels[10], 17, "SMS1 first sprite is horizontally magnified")
+        expectEqual(sms1Pixels[73], 17, "SMS1 fifth sprite begins at X=72")
+        expectEqual(sms1Pixels[74], 0, "SMS1 fifth sprite is not horizontally magnified")
+
+        local sms2 = VDP.new({ hardwareProfile = "sms2" })
+        local sms2Ports = IOPortBus.new()
+        sms2:mapToIOBus(sms2Ports)
+        writeRegister(sms2Ports, 0, 0x04)
+        writeRegister(sms2Ports, 1, 0x41)
+        makeZoomPattern(sms2, sms2Ports)
+        setSpriteTable(sms2Ports,
+            { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xD0 },
+            { 8, 1, 24, 1, 40, 1, 56, 1, 72, 1 })
+        local sms2Pixels = sms2:renderSpriteLine(0)
+        expectEqual(sms2Pixels[74], 17, "SMS2 fifth sprite is horizontally magnified")
+    end
+
+    -- R0 bit 5 blanks sprite output in the left column while preserving
+    -- sprite evaluation and opaque-pixel collision detection behind the mask.
+    do
+        local vdp, ports = setupMode4()
+        writeRegister(ports, 0, 0x24)
+        local pattern = {}
+        for row = 0, 7 do
+            table.insert(pattern, 0xFF)
+            table.insert(pattern, 0)
+            table.insert(pattern, 0)
+            table.insert(pattern, 0)
+        end
+        writeVRAM(ports, 0x0020, pattern)
+        setSpriteTable(ports, { 0xFF, 0xD0 }, { 6, 1 })
+        local pixels = vdp:renderSpriteLine(0)
+        expectEqual(pixels[7], 0, "left column hides sprite pixel at X=6")
+        expectEqual(pixels[8], 0, "left column hides sprite pixel at X=7")
+        expectEqual(pixels[9], 17, "sprite output returns after left column mask")
+    end
+
+    -- Sprite overflow is evaluated while display output is disabled, but
+    -- collision is not generated when the display is blanked.
+    do
+        local vdp = VDP.new()
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+        writeRegister(ports, 0, 0x04) -- Mode 4, display remains disabled.
+        local ys, attributes = {}, {}
+        for sprite = 0, 8 do
+            table.insert(ys, 0xFF)
+            table.insert(attributes, 20)
+            table.insert(attributes, 0)
+        end
+        table.insert(ys, 0xD0)
+        setSpriteTable(ports, ys, attributes)
+
+        local pixels, details = vdp:renderSpriteLine(0)
+        expectEqual(details.selectedSpriteCount, 8,
+            "display-off mode still evaluates eight sprites")
+        expectEqual(details.overflow, true,
+            "display-off mode still detects the ninth sprite")
+        expectEqual(details.collision, false,
+            "display-off mode does not generate sprite collisions")
+        expectEqual(pixels[21], 0, "display-off mode suppresses sprite pixels")
+        expectEqual(vdp:getSnapshot().spriteOverflow, true,
+            "display-off overflow status remains latched")
+        expectEqual(vdp:getSnapshot().spriteCollision, false,
+            "display-off collision status remains clear")
+    end
+
     -- Sprite shift moves every object eight pixels left; SAT terminator $D0
     -- prevents later entries from being evaluated.
     do
