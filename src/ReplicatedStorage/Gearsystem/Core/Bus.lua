@@ -69,17 +69,14 @@ end
 function Bus:read(address)
     local normalized = normalizeAddress(address)
 
-    if normalized < RAM_START then
-        if self.cartridge ~= nil and self:_isCartridgeEnabled() then
-            local cartridgeValue = self.cartridge:read(normalized)
-            if cartridgeValue ~= nil then
-                return cartridgeValue
-            end
+    if self.cartridge ~= nil and self:_isCartridgeEnabled() then
+        local cartridgeValue = self.cartridge:read(normalized)
+        if cartridgeValue ~= nil then
+            return cartridgeValue
         end
-        return 0xFF
     end
 
-    if not self:_isSystemRAMEnabled() then
+    if normalized < RAM_START or not self:_isSystemRAMEnabled() then
         return 0xFF
     end
     return self.memory:read(normalized)
@@ -94,7 +91,13 @@ function Bus:write(address, value)
         cartridgeHandled = self.cartridge:write(normalized, byteValue) == true
     end
 
-    if normalized >= RAM_START and self:_isSystemRAMEnabled() then
+    local cartridgeRAMMapped = self.cartridge ~= nil
+        and self:_isCartridgeEnabled()
+        and type(self.cartridge.isCartridgeRAMMapped) == "function"
+        and self.cartridge:isCartridgeRAMMapped(normalized)
+
+    if normalized >= RAM_START and self:_isSystemRAMEnabled()
+        and not cartridgeRAMMapped then
         local memoryHandled = self.memory:write(normalized, byteValue) == true
         return memoryHandled or cartridgeHandled
     end
