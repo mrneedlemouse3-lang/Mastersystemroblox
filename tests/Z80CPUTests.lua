@@ -1356,7 +1356,8 @@ local function run()
         expectEqual(registers:get16("IY"), 0x2000, "ADD IY,IY result")
         expectEqual(cpu:step(), 8, "JP (IX) T-states")
         expectEqual(registers:get16("PC"), 0x1100, "JP (IX) target")
-        expectEqual(registers:get16("WZ"), 0x1100, "JP (IX) WZ")
+        expectEqual(registers:get16("WZ"), 0x1001,
+            "JP (IX) leaves MEMPTR unchanged")
     end
 
     -- DDCB/FDCB use a signed displacement before the final opcode byte.
@@ -1488,6 +1489,91 @@ local function run()
         expectEqual(cpu:step(), 19, "ignored DD before ED T-states")
         expectEqual(registers:get16("HL"), 0x0102, "ignored DD ED executes ADC HL,BC")
         expectEqual(cpu:step(), 8, "ignored DD before NOP T-states")
+    end
+
+    -- NMOS Z80 MEMPTR rules distinguish reads from stores through A:
+    -- reads increment the full address; stores copy A into the high byte and
+    -- increment only the low byte. Pair transfers use full nn+1.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0x02, -- LD (BC),A
+            [1] = 0x1A, -- LD A,(DE)
+            [2] = 0x32, [3] = 0xFF, [4] = 0x34, -- LD ($34FF),A
+            [5] = 0x3A, [6] = 0xFF, [7] = 0x34, -- LD A,($34FF)
+            [8] = 0x22, [9] = 0xFF, [10] = 0x34, -- LD ($34FF),HL
+            [11] = 0x2A, [12] = 0xFF, [13] = 0x34, -- LD HL,($34FF)
+        }, {
+            AF = 0x5A00,
+            BC = 0x12FF,
+            DE = 0x34FF,
+            HL = 0xBEEF,
+        })
+        local registers = cpu:getRegisters()
+        memory[0x34FF] = 0xA5
+        memory[0x3500] = 0x5C
+
+        expectEqual(cpu:step(), 7, "LD (BC),A MEMPTR T-states")
+        expectEqual(memory[0x12FF], 0x5A, "LD (BC),A store")
+        expectEqual(registers:get16("WZ"), 0x5A00,
+            "LD (BC),A copies A high and increments low address byte")
+
+        expectEqual(cpu:step(), 7, "LD A,(DE) MEMPTR T-states")
+        expectEqual(registers:get8("A"), 0xA5, "LD A,(DE) value")
+        expectEqual(registers:get16("WZ"), 0x3500,
+            "LD A,(DE) increments the full address")
+
+        registers:set8("A", 0x6C)
+        expectEqual(cpu:step(), 13, "LD (nn),A MEMPTR T-states")
+        expectEqual(memory[0x34FF], 0x6C, "LD (nn),A store")
+        expectEqual(registers:get16("WZ"), 0x6C00,
+            "LD (nn),A copies A high and increments low address byte")
+
+        expectEqual(cpu:step(), 13, "LD A,(nn) MEMPTR T-states")
+        expectEqual(registers:get8("A"), 0x6C, "LD A,(nn) value")
+        expectEqual(registers:get16("WZ"), 0x3500,
+            "LD A,(nn) increments the full address")
+
+        registers:set16("HL", 0xBEEF)
+        expectEqual(cpu:step(), 16, "LD (nn),HL MEMPTR T-states")
+        expectEqual(registers:get16("WZ"), 0x3500,
+            "LD (nn),HL MEMPTR is nn plus one")
+        expectEqual(cpu:step(), 16, "LD HL,(nn) MEMPTR T-states")
+        expectEqual(registers:get16("HL"), 0x5CA5,
+            "LD HL,(nn) reads the little-endian word")
+        expectEqual(registers:get16("WZ"), 0x3500,
+            "LD HL,(nn) MEMPTR is nn plus one")
+    end
+
+    -- Conditional JP/CALL load MEMPTR with nn even when the condition fails.
+    do
+        local cpu = createMachine({
+            [0] = 0xCA, [1] = 0x34, [2] = 0x12, -- JP Z,$1234
+            [3] = 0xC4, [4] = 0x78, [5] = 0x56, -- CALL NZ,$5678
+        }, { AF = 0x0040, SP = 0xD000, WZ = 0xAAAA })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 10, "JP Z,nn not-taken T-states")
+        expectEqual(registers:get16("PC"), 3, "JP Z,nn not taken")
+        expectEqual(registers:get16("WZ"), 0x1234,
+            "JP cc,nn updates MEMPTR when not taken")
+
+        expectEqual(cpu:step(), 10, "CALL NZ,nn not-taken T-states")
+        expectEqual(registers:get16("PC"), 6, "CALL NZ,nn not taken")
+        expectEqual(registers:get16("SP"), 0xD000, "CALL NZ,nn does not push")
+        expectEqual(registers:get16("WZ"), 0x5678,
+            "CALL cc,nn updates MEMPTR when not taken")
+    end
+
+    -- JP (HL) does not alter MEMPTR on NMOS Z80; a BIT (HL) immediately
+    -- afterward can therefore still observe the preceding latch value.
+    do
+        local cpu = createMachine({
+            [0] = 0xE9, -- JP (HL)
+        }, { HL = 0x1234, WZ = 0xABCD })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 4, "JP (HL) T-states")
+        expectEqual(registers:get16("PC"), 0x1234, "JP (HL) target")
+        expectEqual(registers:get16("WZ"), 0xABCD,
+            "JP (HL) leaves MEMPTR unchanged")
     end
 
     -- Unsupported prefixes fail loudly instead of silently becoming NOP.
