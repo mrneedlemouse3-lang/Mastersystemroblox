@@ -450,7 +450,9 @@ function Z80CPU:_executeEDBlock(extendedOpcode)
         if repeating and count ~= 0 then
             local pc = wrap16(registers:get16("PC") - 2)
             registers:set16("PC", pc)
-            -- LDI/LDD/LDIR/LDDR do not modify MEMPTR/WZ.
+            -- A repeating LDIR/LDDR iteration exposes the restart address
+            -- through MEMPTR. The terminating iteration leaves it unchanged.
+            registers:set16("WZ", wrap16(pc + 1))
             return 21
         end
         return 16
