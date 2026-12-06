@@ -112,13 +112,25 @@ local function run()
         -- $FFFC bit 4 maps the first SRAM bank over $C000-$FFFF. The
         -- console's own RAM must be disabled by setting port $3E bit 4.
         sramBus:write(0xFFFC, 0x10)
-        expectEqual(sramBus:read(0xC000), 0xEE,
-            "bus routes C000 reads to cartridge SRAM")
+        expectEqual(sramBus:read(0xC000), 0xA5,
+            "C000 overlay exposes the same first SRAM bank already written through slot 2")
         sramBus:write(0xC000, 0x5B)
         expectEqual(sramBus:read(0xC000), 0x5B,
             "bus routes C000 writes to cartridge SRAM")
         expectEqual(sramMemory:read(0xC000), 0xCC,
             "SRAM overlay does not also alter internal work RAM")
+
+        -- The C000 window is fixed to SRAM bank zero. Slot 2 selects bank
+        -- zero or one independently, and aliases the C000 window only at zero.
+        sramBus:write(0xFFFC, 0x18)
+        expectEqual(sramBus:read(0x8000), 0x5B,
+            "slot-2 bank zero sees data written through the C000 overlay")
+        sramBus:write(0xFFFC, 0x1C)
+        expectEqual(sramBus:read(0xC000), 0x5B,
+            "slot-2 bank selection does not change the fixed C000 SRAM bank")
+        expectEqual(sramBus:read(0x8000), 0x5A,
+            "slot-2 bank one retains its independent contents")
+        sramBus:write(0xFFFC, 0x10)
 
         -- Disabling the cartridge returns the address to internal RAM,
         -- provided the onboard RAM enable is set.
