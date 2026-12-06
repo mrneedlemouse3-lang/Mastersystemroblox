@@ -270,7 +270,7 @@ local function run()
         local cases = {
             { opcode = 0x07, expectedA = 0x03, expectedCarry = FLAG.C, name = "RLCA" },
             { opcode = 0x0F, expectedA = 0xC0, expectedCarry = FLAG.C, name = "RRCA" },
-            { opcode = 0x17, expectedA = 0x02, expectedCarry = FLAG.C, name = "RLA" },
+            { opcode = 0x17, expectedA = 0x03, expectedCarry = FLAG.C, name = "RLA" },
             { opcode = 0x1F, expectedA = 0xC0, expectedCarry = FLAG.C, name = "RRA" },
         }
         for _, case in ipairs(cases) do
