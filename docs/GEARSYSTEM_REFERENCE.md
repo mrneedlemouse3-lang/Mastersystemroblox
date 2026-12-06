@@ -30,7 +30,7 @@ Os links abaixo apontam para o commit consultado:
 
 ## Implementação Luau própria neste repositório
 
-Z80ALU.lua foi escrito como módulo Luau independente, sem copiar literalmente rotinas C++ do Gearsystem. Ele oferece helpers puros de 8 bits para ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC. O chamador mantém os registradores e decide quando gravar o resultado.
+Z80ALU.lua foi escrito como módulo Luau independente, sem copiar literalmente rotinas C++ do Gearsystem. Ele oferece helpers puros de 8 bits para ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC, DEC, DAA e rotações do acumulador. O chamador mantém os registradores e decide quando gravar o resultado.
 
 A suíte Z80ALUTests.lua compara todos os pares de operandos de 8 bits, com carry 0 e 1 para soma/subtração, e verifica incremento/decremento e paridade. Esses testes são testes escritos e ainda precisam ser executados em Luau CLI ou Roblox Studio.
 
@@ -53,3 +53,11 @@ A implementação independente de Z80Registers.lua foi estruturada com os pares 
 Z80CPU.lua é uma implementação nova em Luau que consome Z80Registers.lua, Z80ALU.lua e um objeto que implemente read/write de memória. O primeiro subconjunto implementa operações básicas de LD, ALU, INC/DEC, ADD HL,rr, saltos, chamadas/retornos, stack, RST, HALT, DI/EI e retorna o total agregado de T-states de cada instrução.
 
 A tabela de ciclos foi conferida conceitualmente com as tabelas do upstream, mas o executor ainda não realiza callbacks de cada M-cycle nem espera de barramento. CB/ED/DD/FD, DAA, blocos, I/O, interrupções e EI delay continuam pendentes. A suíte Z80CPUTests verifica alguns fluxos sintéticos e precisa ser executada em Luau/Studio.
+
+
+
+## Expansão adicional da ULA e do executor
+
+A ULA Luau agora inclui DAA (ajuste decimal após operações BCD) e as rotações não prefixadas RLCA, RRCA, RLA e RRA. DAA usa N/H/C como entrada, recalcula H e paridade, e preserva N no caminho de subtração. As rotações do acumulador preservam S/Z/PV, limpam H/N, atualizam C e obtêm X/Y do novo A. Esses helpers são implementações independentes em Luau; não foram copiados de código-fonte C++ do upstream.
+
+Z80ALUTests verifica as decisões de DAA para todos os 256 valores de A e oito combinações N/H/C, bem como as quatro rotações para todos os valores de A e ambos os estados de carry. Z80CPUTests contém exemplos integrados dos caminhos BCD de soma e subtração e das quatro instruções de rotação. Os testes permanecem não executados até haver um runtime Luau/Roblox Studio disponível.
