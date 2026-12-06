@@ -41,6 +41,24 @@ local function hasHeldInput(heldInputs)
     return next(heldInputs) ~= nil
 end
 
+local function getInputIdentity(inputStates, actionName, inputObject)
+    if inputObject == nil then
+        return actionName
+    end
+
+    local keyCode = inputObject.KeyCode
+    if keyCode ~= nil and keyCode ~= inputStates.UnknownKeyCode then
+        return keyCode
+    end
+
+    local touchId = inputObject.TouchId
+    if touchId ~= nil then
+        return "touch:" .. tostring(touchId)
+    end
+
+    return inputObject
+end
+
 function SessionInputBindings.new(options)
     assert(type(options) == "table", "SessionInputBindings options are required")
     local contextActionService = options.contextActionService
@@ -77,6 +95,7 @@ function SessionInputBindings.new(options)
     self.createTouchButtons = options.createTouchButtons == true
     self.touchButtonOptions = options.touchButtonOptions or {}
     self.heldInputs = {}
+    self.ownedButtons = {}
     self.actionNames = {}
     self.boundButtons = {}
     self.bound = false
@@ -85,6 +104,7 @@ function SessionInputBindings.new(options)
 
     for _, button in ipairs(BUTTONS) do
         self.heldInputs[button] = {}
+        self.ownedButtons[button] = false
         self.actionNames[button] = actionNamePrefix .. "_" .. button
     end
 
@@ -139,12 +159,18 @@ function SessionInputBindings:_onAction(button, actionName, inputState, inputObj
         return self.inputStates.Sink
     end
 
-    local inputIdentity = inputObject or actionName
+    local inputIdentity = getInputIdentity(
+        self.inputStates,
+        actionName,
+        inputObject
+    )
     if inputState == self.inputStates.Begin then
         self.heldInputs[button][inputIdentity] = true
+        self.ownedButtons[button] = true
     elseif inputState == self.inputStates.End
         or inputState == self.inputStates.Cancel then
         self.heldInputs[button][inputIdentity] = nil
+        self.ownedButtons[button] = true
     else
         return self.inputStates.Sink
     end
@@ -292,7 +318,8 @@ function SessionInputBindings:destroy()
     if stateOK and type(senderState) == "table"
         and senderState.active and type(senderState.inputState) == "table" then
         for _, button in ipairs(BUTTONS) do
-            if senderState.inputState[button] == true then
+            if self.ownedButtons[button]
+                and senderState.inputState[button] == true then
                 local released, detail = pcall(
                     self.sender.setButton,
                     self.sender,
@@ -310,6 +337,7 @@ function SessionInputBindings:destroy()
 
     for _, button in ipairs(BUTTONS) do
         self.heldInputs[button] = {}
+        self.ownedButtons[button] = false
     end
 
     local unbound, unbindReason = self:_unbindBoundActions()

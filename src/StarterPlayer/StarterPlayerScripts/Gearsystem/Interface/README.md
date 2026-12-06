@@ -88,16 +88,25 @@ SessionInputBindings liga uma instância ativa de SessionInputSender ao ContextA
         keyMap = keyMap,
         actionNamePrefix = "House_" .. houseId,
         createTouchButtons = true,
+        touchButtonOptions = {
+            Up = { title = "↑", position = UDim2.fromScale(0.18, 0.72) },
+            Down = { title = "↓", position = UDim2.fromScale(0.18, 0.88) },
+            Left = { title = "←", position = UDim2.fromScale(0.10, 0.80) },
+            Right = { title = "→", position = UDim2.fromScale(0.26, 0.80) },
+            Button1 = { title = "I", position = UDim2.fromScale(0.84, 0.78) },
+            Button2 = { title = "II", position = UDim2.fromScale(0.92, 0.70) },
+        },
         inputStates = {
             Begin = Enum.UserInputState.Begin,
             End = Enum.UserInputState.End,
             Cancel = Enum.UserInputState.Cancel,
+            UnknownKeyCode = Enum.KeyCode.Unknown,
             Sink = Enum.ContextActionResult.Sink,
         },
     })
     assert(bindings:bind())
 
-Forneça ao mapa pelo menos uma tecla/dispositivo por botão; é possível incluir várias teclas, setas e gamepads no mesmo controle. O módulo acompanha cada InputObject separadamente, portanto soltar W não libera a direção enquanto a seta para cima continuar pressionada. Com createTouchButtons = true, o ContextActionService cria controles móveis; touchButtonOptions aceita title e position por botão. Ajuste keyMap e posição/títulos conforme o layout real de controles da experiência.
+Forneça ao mapa pelo menos uma tecla/dispositivo por botão; é possível incluir várias teclas, setas e gamepads no mesmo controle. O módulo acompanha cada entrada pelo KeyCode e usa TouchId quando KeyCode é Unknown, de modo que soltar W não libera a direção enquanto a seta para cima continuar pressionada e toques distintos não se confundam. Com createTouchButtons = true, o ContextActionService cria controles móveis; touchButtonOptions aceita title e position (um UDim2) por botão. Ajuste keyMap e posições/títulos conforme o layout real de controles da experiência.
 
 Se uma tecla ficar pressionada enquanto o sender está inativo, o estado físico é guardado sem enviar entrada. Depois de aplicar um snapshot que torne o jogador P1/P2, chame bindings:refresh() para reconciliar teclas que continuam pressionadas. Não chame refresh após uma rejeição de proximidade: isso poderia reenviar imediatamente um comando que acabou de ser recusado. Chame destroy() ao sair da sessão; ele tenta liberar os botões ativos e remove todas as ações do ContextActionService.
 

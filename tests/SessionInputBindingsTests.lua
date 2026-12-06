@@ -135,6 +135,7 @@ local function newBindings(sender, service)
             Begin = "Begin",
             End = "End",
             Cancel = "Cancel",
+            UnknownKeyCode = "Unknown",
             Sink = "Sink",
         },
     })
@@ -195,6 +196,15 @@ local function run()
     expectEqual(sender.inputState.Button1, false,
         "action button one release reaches SessionInputSender")
 
+    local touchBegin = { KeyCode = "Unknown", TouchId = 44 }
+    local touchEnd = { KeyCode = "Unknown", TouchId = 44 }
+    service:fire("HouseOne_Button2", "Begin", touchBegin)
+    expectEqual(sender.inputState.Button2, true,
+        "touch begin uses its independent touch identity")
+    service:fire("HouseOne_Button2", "End", touchEnd)
+    expectEqual(sender.inputState.Button2, false,
+        "touch end with the same TouchId releases the action")
+
     for _, button in ipairs({ "Left", "Right", "Button2" }) do
         local physicalInput = { KeyCode = button }
         service:fire("HouseOne_" .. button, "Begin", physicalInput)
@@ -223,6 +233,14 @@ local function run()
     expectEqual(bindings:destroy(), true, "bindings destroy")
     expectEqual(sender.inputState.Down, false,
         "destroy releases controls that were held")
+
+    local otherSender = newSender()
+    otherSender.inputState.Up = true
+    local otherBindings = newBindings(otherSender, newContextActionService())
+    expectEqual(otherBindings:destroy(), true,
+        "destroy succeeds before any action was bound")
+    expectEqual(otherSender.inputState.Up, true,
+        "destroy does not release a button owned by another input source")
     expectEqual(bindings:getSnapshot().bound, false,
         "destroy clears bound state")
     expectEqual(bindings:getSnapshot().destroyed, true,
@@ -254,6 +272,7 @@ local function run()
             Begin = "Begin",
             End = "End",
             Cancel = "Cancel",
+            UnknownKeyCode = "Unknown",
             Sink = "Sink",
         },
     })
