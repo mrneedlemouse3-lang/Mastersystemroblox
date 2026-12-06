@@ -22,6 +22,41 @@ local function makeROM(program)
 end
 
 local function run()
+    -- Machine snapshots expose standard TMR SEGA cartridge metadata while
+    -- keeping a size mismatch diagnostic-only and preserving the complete ROM.
+    do
+        local rom = makeROM()
+        local headerOffset = 0x3FF0
+        local header = {
+            0x54, 0x4D, 0x52, 0x20, 0x53, 0x45, 0x47, 0x41,
+            0x00, 0x00, 0xE2, 0x16, 0x26, 0x70, 0x20, 0x4C,
+        }
+        for index, value in ipairs(header) do
+            rom[headerOffset + index] = value
+        end
+
+        local machine = Machine.new(rom)
+        local cartridge = machine:getSnapshot().cartridge
+        expectEqual(cartridge.headerPresent, true,
+            "machine detects TMR SEGA header")
+        expectEqual(cartridge.headerOffset, 0x3FF0,
+            "machine reports detected header offset")
+        expectEqual(cartridge.regionName, "Master System (Export)",
+            "machine exposes cartridge region")
+        expectEqual(cartridge.romSizeCode, 0x0C,
+            "machine exposes declared ROM size code")
+        expectEqual(cartridge.declaredSizeBytes, 0x8000,
+            "machine exposes declared ROM capacity")
+        expectEqual(cartridge.actualSizeBytes, 0x4000,
+            "machine preserves actual ROM size separately")
+        expectEqual(cartridge.declaredSizeMatchesDump, false,
+            "machine reports size mismatch without rejecting cartridge")
+        expectEqual(cartridge.checksumValidation, "not_checked",
+            "machine does not claim checksum was validated")
+        expectEqual(machine.mapper.romSize, 0x4000,
+            "machine keeps mapper ROM at full supplied length")
+    end
+
     -- One Machine owns and wires the CPU, memory, Sega mapper, I/O bus and VDP.
     do
         local machine = Machine.new(makeROM({
