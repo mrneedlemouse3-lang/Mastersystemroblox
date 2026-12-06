@@ -10,8 +10,9 @@
     $C000-$FFFF are also written to system RAM, which preserves the
     mirrored values of mapper registers at $FFFC-$FFFF.
 
-    Z80 I/O ports are a separate address space and are intentionally
-    not handled by this memory bus.
+    Optional MemoryControl gating models port $3E: cartridge reads/writes are
+    disabled by bit 6 and internal RAM is disabled by bit 4 (active low).
+    Z80 I/O ports are a separate address space and are not handled here.
 ]]
 local Bus = {}
 Bus.__index = Bus
@@ -29,7 +30,7 @@ local function normalizeByte(value)
     return math.floor(value) % 0x100
 end
 
-function Bus.new(memory, cartridge)
+function Bus.new(memory, cartridge, memoryControl)
     assert(type(memory) == "table", "System memory is required")
     assert(type(memory.read) == "function", "Memory must implement read(address)")
     assert(type(memory.write) == "function", "Memory must implement write(address, value)")
@@ -39,18 +40,37 @@ function Bus.new(memory, cartridge)
         assert(type(cartridge.read) == "function", "Cartridge must implement read(address)")
         assert(type(cartridge.write) == "function", "Cartridge must implement write(address, value)")
     end
+    if memoryControl ~= nil then
+        assert(type(memoryControl) == "table",
+            "Memory control must be a table")
+        assert(type(memoryControl.isSystemRAMEnabled) == "function",
+            "Memory control must implement isSystemRAMEnabled()")
+        assert(type(memoryControl.isCartridgeSlotEnabled) == "function",
+            "Memory control must implement isCartridgeSlotEnabled()")
+    end
 
     local self = setmetatable({}, Bus)
     self.memory = memory
     self.cartridge = cartridge
+    self.memoryControl = memoryControl
     return self
+end
+
+function Bus:_isCartridgeEnabled()
+    return self.memoryControl == nil
+        or self.memoryControl:isCartridgeSlotEnabled()
+end
+
+function Bus:_isSystemRAMEnabled()
+    return self.memoryControl == nil
+        or self.memoryControl:isSystemRAMEnabled()
 end
 
 function Bus:read(address)
     local normalized = normalizeAddress(address)
 
     if normalized < RAM_START then
-        if self.cartridge ~= nil then
+        if self.cartridge ~= nil and self:_isCartridgeEnabled() then
             local cartridgeValue = self.cartridge:read(normalized)
             if cartridgeValue ~= nil then
                 return cartridgeValue
@@ -59,6 +79,9 @@ function Bus:read(address)
         return 0xFF
     end
 
+    if not self:_isSystemRAMEnabled() then
+        return 0xFF
+    end
     return self.memory:read(normalized)
 end
 
@@ -67,11 +90,11 @@ function Bus:write(address, value)
     local byteValue = normalizeByte(value)
     local cartridgeHandled = false
 
-    if self.cartridge ~= nil then
+    if self.cartridge ~= nil and self:_isCartridgeEnabled() then
         cartridgeHandled = self.cartridge:write(normalized, byteValue) == true
     end
 
-    if normalized >= RAM_START then
+    if normalized >= RAM_START and self:_isSystemRAMEnabled() then
         local memoryHandled = self.memory:write(normalized, byteValue) == true
         return memoryHandled or cartridgeHandled
     end
