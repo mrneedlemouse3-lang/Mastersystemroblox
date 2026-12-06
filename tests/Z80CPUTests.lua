@@ -550,6 +550,46 @@ local function run()
         expectEqual(cpu:getRegisters():get16("PC"), 3, "runFor PC")
     end
 
+    -- Smoke-sweep the complete ED secondary-opcode byte. Documented
+    -- instructions, duplicate aliases, block operations and reserved NOP
+    -- encodings must all decode without falling into an unsupported path.
+    do
+        local ioBus = {}
+        function ioBus:read(_)
+            return 0x5A
+        end
+        function ioBus:write(_, _)
+            return true
+        end
+
+        for extendedOpcode = 0, 0xFF do
+            local cpu = createMachine({
+                [0] = 0xED,
+                [1] = extendedOpcode,
+                [2] = 0x00,
+                [3] = 0x80,
+                [0xC100] = 0x56,
+                [0xD000] = 0x34,
+                [0xD001] = 0x12,
+            }, {
+                AF = 0x55AA,
+                BC = 0x0210,
+                DE = 0xC200,
+                HL = 0xC100,
+                SP = 0xD000,
+                WZ = 0x4567,
+                IFF2 = true,
+            }, ioBus)
+            local ok, cycles = pcall(function()
+                return cpu:step()
+            end)
+            expectEqual(ok, true,
+                string.format("ED %02X must decode", extendedOpcode))
+            assert(type(cycles) == "number" and cycles > 0,
+                string.format("ED %02X must return positive T-states", extendedOpcode))
+        end
+    end
+
     -- Every CB encoding is decoded: all rotate/shift operations, BIT, RES
     -- and SET across B,C,D,E,H,L,(HL),A. This checks opcode-field wiring,
     -- register/memory destination, aggregate timing, PC and refresh behavior.
