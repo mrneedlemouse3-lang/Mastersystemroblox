@@ -487,8 +487,8 @@ function Z80CPU:_executeEDBlock(extendedOpcode)
         return 16
     end
 
-    -- Block I/O operations address the port with BC before B is decremented.
-    -- Their post-transfer MEMPTR rules differ for input versus output.
+    -- Block I/O input and output use different B values on the high port byte:
+    -- INI/IND sample with original B; OUTI/OUTD output after decrementing B.
     local oldBC = registers:get16("BC")
     local oldB = math.floor(oldBC / 0x100)
     local portLow = oldBC % 0x100
@@ -505,7 +505,9 @@ function Z80CPU:_executeEDBlock(extendedOpcode)
         value = self:_readIO(portAddress)
         self.bus:write(oldHL, value)
     else
-        portAddress = oldBC
+        -- OUTI/OUTD decrement B after reading (HL), then drive the decremented
+        -- B on A8-A15 while C remains on A0-A7.
+        portAddress = newB * 0x100 + portLow
         value = self.bus:read(oldHL)
         self:_writeIO(portAddress, value)
     end
