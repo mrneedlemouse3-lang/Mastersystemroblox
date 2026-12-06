@@ -355,6 +355,33 @@ local function run()
         expectEqual(sms2Pixels[81], 17, "SMS2 fifth sprite is horizontally magnified")
     end
 
+    -- R6 bit 2 switches sprite pattern lookup from VRAM $0000 to $2000.
+    do
+        local vdp, ports = setupMode4()
+        local firstBank, secondBank = {}, {}
+        for row = 0, 7 do
+            table.insert(firstBank, 0xFF) -- color 1
+            table.insert(firstBank, 0)
+            table.insert(firstBank, 0)
+            table.insert(firstBank, 0)
+
+            table.insert(secondBank, 0)
+            table.insert(secondBank, 0xFF) -- color 2
+            table.insert(secondBank, 0)
+            table.insert(secondBank, 0)
+        end
+        writeVRAM(ports, 0x0020, firstBank)
+        writeVRAM(ports, 0x2020, secondBank)
+        setSpriteTable(ports, { 0xFF, 0xD0 }, { 10, 1 })
+
+        local defaultPattern = vdp:renderSpriteLine(0)
+        expectEqual(defaultPattern[11], 17, "R6 default selects first pattern bank")
+
+        writeRegister(ports, 6, 0x04)
+        local upperPattern = vdp:renderSpriteLine(0)
+        expectEqual(upperPattern[11], 18, "R6 bit 2 selects upper pattern bank")
+    end
+
     -- R0 bit 5 blanks sprite output in the left column while preserving
     -- sprite evaluation and opaque-pixel collision detection behind the mask.
     do
