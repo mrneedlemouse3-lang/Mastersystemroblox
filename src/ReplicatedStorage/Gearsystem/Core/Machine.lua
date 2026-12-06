@@ -55,6 +55,7 @@ function Machine.new(romBytes, options)
     })
     self.vdp:mapToIOBus(self.ioBus)
     self.psg = PSG.new({
+        region = options.region or "ntsc",
         sampleRate = options.sampleRate or 0,
         sampleBufferCapacity = options.sampleBufferCapacity,
     })
