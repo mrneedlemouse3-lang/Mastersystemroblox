@@ -49,19 +49,27 @@ Sprites Mode 4:
 - Sprites usam a segunda paleta e cor zero transparente. Entradas anteriores da SAT têm prioridade visual. Sobreposição de pixels opacos ativa collision. A avaliação/overflow ocorre mesmo com o display desabilitado, mas a geração de colisão e a emissão de pixels não.
 - `renderFrame()` compõe os sprites sobre o fundo, respeitando a prioridade dos tiles de fundo e deixando cor zero transparente.
 
-O VDP expõe status de frame pending, sprite overflow e sprite collision. A linha de frame INT é gerada quando o flag está pendente e R1.IE0 está habilitado. `syncCPUInterrupt(cpu)` atualiza a linha INT sensível a nível do Z80; o chamador precisa sincronizar o VDP antes da próxima oportunidade de atendimento da CPU.
+O status VDP expõe frame pending, line pending, sprite overflow e sprite collision; bit 7 do status diferencia VINT (1) e HINT (0). A linha INT combina frame pending com R1.IE0 e line pending com R0.IE1. `syncCPUInterrupt(cpu)` atualiza a linha INT sensível a nível do Z80. A leitura de status $BF limpa ambos os pedidos e os flags de sprite.
 
-O escopo atual ainda não implementa temporização real: geração de VBlank/HBlank, IRQ horizontal, contador de linha, wait states de acesso durante display ativo, modos 224/240 linhas nem efeitos visuais de sprites nos ciclos de avaliação do hardware. A saída atual é uma matriz de índices de paleta, pronta para uma camada de apresentação, e não uma imagem de Roblox.
+### Relógio de scanline e interrupções
+
+O VDP aceita `advanceTStates(tStateCount, cpu?)`. O perfil NTSC usa 228 T-states × 262 linhas; PAL usa 230 × 313. A porta $7E devolve o V-counter, com wrap SMS padrão para Mode 4 192-line: NTSC $00–$DA/$D5–$FF; PAL $00–$F2/$BA–$FF.
+
+R10 é aplicado pelo contador raster: HINT fica pendente perto do HBlank (203 T-states arredondados), o contador é processado nas linhas 0–192 e sob underflow nas linhas ativas gera HINT; a primeira linha VBlank é contada, mas o underflow nela é suprimido. Assim, R10 $C0–$FF não gera HINT no modo padrão. VINT fica pendente aproximadamente 202 T-states depois do início da scanline 192. Os eventos são arredondados ao T-state inteiro a partir de medições em master clocks; HCounter e VDP timing sub-T-state continuam pendentes.
+
+A CPU é sincronizada no fim da chamada a `advanceTStates`, e ainda aceita interrupção em fronteiras de instrução completa. O scheduler deve chamar o avanço do VDP após cada `Z80CPU:step()`, passando os T-states consumidos. Não existe ainda callback a cada M-cycle.
+
+A saída gráfica continua sendo uma matriz de índices de paleta, não uma imagem Roblox; ainda faltam modos 224/240, sincronização HCounter completa, wait states durante display ativo, EditableImage e integração final com Color3.
 
 ## Mapa inicial de portas I/O do Master System
 
-O I/O bus permite mapear dispositivos por endereço de 8 bits, mantendo o endereço Z80 completo disponível ao handler. A tabela abaixo é a referência inicial para os drivers; ainda não representa dispositivos implementados.
+O I/O bus permite mapear dispositivos por endereço de 8 bits, mantendo o endereço Z80 completo disponível ao handler. A tabela abaixo combina a referência dos dispositivos com o estado dos handlers existentes; posições de light gun ainda não estão latched.
 
 | Porta | Direção | Função documentada |
 |---|---|---|
 | $3E | saída | Memory Enables / controle de memória |
 | $3F | saída | Controle das portas de joystick |
-| $7E | entrada | Gun Spot vertical |
+| $7E | entrada | V-counter / posição vertical de light gun (o handler atual retorna V-counter) |
 | $7F | entrada/saída | Gun Spot horizontal / escrita no PSG |
 | $BE | entrada/saída | Dados do VDP |
 | $BF | entrada/saída | Controle/status do VDP |
