@@ -122,7 +122,7 @@ local function run()
 
         -- Disabling the cartridge returns the address to internal RAM,
         -- provided the onboard RAM enable is set.
-        sramControl:write(0xAB)
+        sramControl:write(0xEB)
         expectEqual(sramBus:read(0xC000), 0xCC,
             "disabled cartridge reveals the original system RAM")
     end
