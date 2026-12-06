@@ -36,6 +36,23 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 - Z80ALU.lua implementa operações aritméticas e lógicas puras de 8 bits e devolve as flags ao processador.
 - Z80CPU.lua conecta os módulos anteriores em um executor incremental; aceita um I/O bus opcional para instruções de entrada/saída.
 
+## Mapa inicial de portas I/O do Master System
+
+O I/O bus permite mapear dispositivos por endereço de 8 bits, mantendo o endereço Z80 completo disponível ao handler. A tabela abaixo é a referência inicial para os drivers; ainda não representa dispositivos implementados.
+
+| Porta | Direção | Função documentada |
+|---|---|---|
+| $3E | saída | Memory Enables / controle de memória |
+| $3F | saída | Controle das portas de joystick |
+| $7E | entrada | Contador vertical / Gun Spot |
+| $7F | entrada/saída | H-counter / escrita no PSG |
+| $BE | entrada/saída | Dados do VDP |
+| $BF | entrada/saída | Controle/status do VDP |
+| $DC | entrada | Controle 1 |
+| $DD | entrada | Controle 2 |
+
+Fonte de referência: [SMS Power! — SMS Official Docs, seção Input/Output (I/O) Ports](https://www.smspower.org/Development/SMSOfficialDocs). A tabela considera a descrição geral Master System/Mark III; particularidades de revisão regional, light gun e periféricos devem ser validadas antes de implementar handlers.
+
 ## CPU Z80: estado do trabalho
 
 A CPU foi iniciada com uma arquitetura em três unidades:
