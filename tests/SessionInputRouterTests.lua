@@ -116,6 +116,14 @@ local function run()
     expectEqual(wrongHouse, false, "updates for other houses are ignored")
     expectEqual(wrongHouseReason, "house_mismatch", "house mismatch reason")
 
+    local unsafeSnapshot = newSnapshot(8, 2, 101, 15, newState())
+    unsafeSnapshot.p1InputSequence = 9007199254740992
+    local unsafeAccepted, unsafeReason = router:applySnapshot(unsafeSnapshot)
+    expectEqual(unsafeAccepted, false,
+        "router rejects sequence baselines outside exact integer range")
+    expectEqual(unsafeReason, "invalid_session_snapshot",
+        "unsafe sequence baseline rejection reason")
+
     -- Input events are checked against the current slot, epoch and sequence.
     local p1InputState = newState({ Up = true, Button1 = true })
     local p1InputSnapshot = newSnapshot(8, 2, 101, 15, p1InputState)

@@ -6,6 +6,9 @@
 local SessionManager = {}
 SessionManager.__index = SessionManager
 
+-- Luau numbers are IEEE-754 doubles; integer sequence values must stay exact.
+local MAX_SAFE_INTEGER = 9007199254740991
+
 local BUTTONS = {
     "Up",
     "Down",
@@ -269,14 +272,14 @@ function SessionManager:submitInput(houseId, userId, inputEpoch, sequence, butto
     end
 
     if type(inputEpoch) ~= "number" or inputEpoch < 1
-        or inputEpoch % 1 ~= 0 or inputEpoch >= math.huge then
+        or inputEpoch % 1 ~= 0 or inputEpoch > MAX_SAFE_INTEGER then
         return false, "invalid_input_epoch"
     end
     if inputEpoch ~= session.inputEpochs[userId] then
         return false, "stale_input_epoch"
     end
     if type(sequence) ~= "number" or sequence < 0
-        or sequence % 1 ~= 0 or sequence >= math.huge then
+        or sequence % 1 ~= 0 or sequence > MAX_SAFE_INTEGER then
         return false, "invalid_sequence"
     end
 

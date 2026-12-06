@@ -126,6 +126,24 @@ local function run()
     expectEqual(inputEvent.playerSlot, 2, "P2 input is routed to controller two")
     expectEqual(manager:getSnapshot("house-one").p2InputSequence, 0,
         "P2 snapshot exposes its last accepted sequence")
+
+    inputAccepted, reason = manager:submitInput(
+        "house-one", 202, firstP2InputEpoch, 9007199254740992, "Right", true
+    )
+    expectEqual(inputAccepted, false,
+        "sequence values beyond the exact integer range are rejected")
+    expectEqual(reason, "invalid_sequence",
+        "unsafe sequence rejection reason")
+    inputAccepted, reason = manager:submitInput(
+        "house-one", 202, 9007199254740992, 1, "Right", true
+    )
+    expectEqual(inputAccepted, false,
+        "input epochs beyond the exact integer range are rejected")
+    expectEqual(reason, "invalid_input_epoch",
+        "unsafe input epoch rejection reason")
+    expectEqual(manager:getSnapshot("house-one").p2InputSequence, 0,
+        "invalid large values do not advance the server baseline")
+
     inputAccepted, reason = manager:submitInput(
         "house-one", 202, firstP2InputEpoch, 0, "Button1", false
     )
