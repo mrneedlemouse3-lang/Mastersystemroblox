@@ -342,7 +342,7 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         return 13
     end
 
-    -- LD (nn),SP / LD SP,(nn) is intentionally not confused with the HL forms.
+    -- Register exchange and indirect jump operations.
     if opcode == 0x08 then
         registers:exchangeAF()
         return 4
