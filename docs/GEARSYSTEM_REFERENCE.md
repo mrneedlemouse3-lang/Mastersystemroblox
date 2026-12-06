@@ -1,0 +1,43 @@
+# Referência técnica: Gearsystem upstream
+
+## Projeto consultado
+
+- Repositório: https://github.com/drhelius/Gearsystem
+- Branch consultada: master
+- Commit de referência consultado: ed987d13d329d9172fa24a2e42c336ad1496c348
+- Linguagem do núcleo upstream: C++
+- Licença declarada pelo repositório upstream: GNU GPL-3.0
+
+Este documento fixa a referência técnica usada durante o desenvolvimento, para que futuras revisões possam comparar o mesmo snapshot e não dependam de uma branch que muda com o tempo.
+
+## Arquivos úteis para o núcleo Z80
+
+Os links abaixo apontam para o commit consultado:
+
+- [Processor.h](https://github.com/drhelius/Gearsystem/blob/ed987d13d329d9172fa24a2e42c336ad1496c348/src/Processor.h): conjunto de registradores, estado de interrupções, HALT, prefixos e contratos de execução.
+- [Processor.cpp](https://github.com/drhelius/Gearsystem/blob/ed987d13d329d9172fa24a2e42c336ad1496c348/src/Processor.cpp): reset, laço de execução, atendimento de INT/NMI e contabilização de T-states.
+- [Processor_inline.h](https://github.com/drhelius/Gearsystem/blob/ed987d13d329d9172fa24a2e42c336ad1496c348/src/Processor_inline.h): helpers de registradores, pilha, flags e operações aritméticas/lógicas.
+- [definitions.h](https://github.com/drhelius/Gearsystem/blob/ed987d13d329d9172fa24a2e42c336ad1496c348/src/definitions.h): máscaras dos oito bits do registrador F.
+- [opcode_timing.h](https://github.com/drhelius/Gearsystem/blob/ed987d13d329d9172fa24a2e42c336ad1496c348/src/opcode_timing.h): tabelas de T-states por classe de opcode e condições de desvio.
+
+## O que estamos aproveitando como referência
+
+1. O estado do Z80 precisa incluir os pares AF, BC, DE e HL, seus pares alternativos, IX, IY, SP, PC, I e R, além de IFF1/IFF2, modo de interrupção e HALT.
+2. A implementação deve separar a execução de instruções da contagem de T-states. Um opcode não pode ser considerado fiel apenas porque produz o valor final correto.
+3. O registrador F usa as máscaras C=$01, N=$02, P/V=$04, X=$08, H=$10, Y=$20, Z=$40 e S=$80.
+4. CP não grava o resultado em A; os bits não documentados X/Y dessa operação precisam de tratamento específico.
+5. INC e DEC preservam o carry anterior, ao contrário das operações aritméticas que recalculam as flags.
+
+## Implementação Luau própria neste repositório
+
+Z80ALU.lua foi escrito como módulo Luau independente, sem copiar literalmente rotinas C++ do Gearsystem. Ele oferece helpers puros de 8 bits para ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC. O chamador mantém os registradores e decide quando gravar o resultado.
+
+A suíte Z80ALUTests.lua compara todos os pares de operandos de 8 bits, com carry 0 e 1 para soma/subtração, e verifica incremento/decremento e paridade. Esses testes são testes escritos e ainda precisam ser executados em Luau CLI ou Roblox Studio.
+
+O módulo ainda não é uma CPU Z80: não decodifica opcodes, não administra os registradores, não executa ciclos de memória, não implementa prefixos, interrupções, HALT, comportamento Q ou temporização.
+
+## Licenciamento e distribuição
+
+O repositório Gearsystem declara GPL-3.0 e inclui o arquivo LICENSE. A consulta técnica não concede uma licença diferente daquela do upstream. Não copiar nem traduzir arquivos do upstream para este projeto sem registrar precisamente os arquivos de origem, manter os avisos de copyright e cumprir as condições da GPL-3.0 aplicáveis à redistribuição de versões modificadas.
+
+A licença final do Gearsystem for Roblox ainda precisa ser decidida antes de distribuir uma versão pública. A compatibilidade com a plataforma Roblox e o modelo de distribuição da experiência devem ser avaliados antes de incorporar código derivado do upstream. Este documento é um registro técnico, não um parecer jurídico.
