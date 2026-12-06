@@ -71,6 +71,22 @@ local function run()
         expectEqual(state.noiseLfsr, 0x8000, "noise data write resets LFSR")
     end
 
+    -- The noise counter uses the SMS divider values /16, /32, /64,
+    -- or tone channel 2 as its source; every noise write restarts the LFSR.
+    do
+        local psg = PSG.new()
+        local cases = {
+            { 0xE0, 0x10, "noise rate zero" },
+            { 0xE1, 0x20, "noise rate one" },
+            { 0xE2, 0x40, "noise rate two" },
+            { 0xE3, 0x00, "noise rate uses tone channel two" },
+        }
+        for _, item in ipairs(cases) do
+            psg:write(item[1])
+            expectEqual(psg:getSnapshot().noiseCounter, item[2], item[3])
+        end
+    end
+
     -- One PSG internal clock occurs per 16 CPU T-states. SMS dividers 0/1
     -- hold a positive output; divider writes do not restart the live counter.
     do
