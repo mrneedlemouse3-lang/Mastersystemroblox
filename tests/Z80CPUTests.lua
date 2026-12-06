@@ -521,13 +521,146 @@ local function run()
         expectEqual(cpu:getRegisters():get16("PC"), 3, "runFor PC")
     end
 
+    -- Every CB encoding is decoded: all rotate/shift operations, BIT, RES
+    -- and SET across B,C,D,E,H,L,(HL),A. This checks opcode-field wiring,
+    -- register/memory destination, aggregate timing, PC and refresh behavior.
+    do
+        local function evenParity(value)
+            local ones = 0
+            for bit = 0, 7 do
+                if bit32.band(value, bit32.lshift(1, bit)) ~= 0 then
+                    ones = ones + 1
+                end
+            end
+            return ones % 2 == 0
+        end
+
+        local function resultFlags(value, carry)
+            local flags = bit32.band(value, bit32.bor(FLAG.S, FLAG.X, FLAG.Y))
+            if value == 0 then flags = bit32.bor(flags, FLAG.Z) end
+            if evenParity(value) then flags = bit32.bor(flags, FLAG.PV) end
+            if carry ~= 0 then flags = bit32.bor(flags, FLAG.C) end
+            return flags
+        end
+
+        local function rotateReference(value, carryIn, operation)
+            local carryOut
+            local result
+            if operation == 0 then
+                carryOut = math.floor(value / 0x80)
+                result = (value * 2 + carryOut) % 0x100
+            elseif operation == 1 then
+                carryOut = value % 2
+                result = math.floor(value / 2) + carryOut * 0x80
+            elseif operation == 2 then
+                carryOut = math.floor(value / 0x80)
+                result = (value * 2 + carryIn) % 0x100
+            elseif operation == 3 then
+                carryOut = value % 2
+                result = math.floor(value / 2) + carryIn * 0x80
+            elseif operation == 4 then
+                carryOut = math.floor(value / 0x80)
+                result = (value * 2) % 0x100
+            elseif operation == 5 then
+                carryOut = value % 2
+                result = math.floor(value / 2) + (value >= 0x80 and 0x80 or 0)
+            elseif operation == 6 then
+                carryOut = math.floor(value / 0x80)
+                result = (value * 2 + 1) % 0x100
+            else
+                carryOut = value % 2
+                result = math.floor(value / 2)
+            end
+            return result, resultFlags(result, carryOut)
+        end
+
+        local initialValues = { 0x81, 0x23, 0x44, 0x55, 0x20, 0x00, 0x96, 0x69 }
+        for cbOpcode = 0, 0xFF do
+            local group = math.floor(cbOpcode / 0x40)
+            local operation = math.floor(cbOpcode / 8) % 8
+            local registerCode = cbOpcode % 8
+            local originalValue = initialValues[registerCode + 1]
+            local program = {
+                [0] = 0xCB,
+                [1] = cbOpcode,
+                [0x2000] = 0x96,
+            }
+            local cpu, memory = createMachine(program, {
+                AF = 0x69C5,
+                BC = 0x8123,
+                DE = 0x4455,
+                HL = 0x2000,
+            })
+            local registers = cpu:getRegisters()
+            local carryIn = 1
+
+            local cycles
+            if registerCode == 6 then
+                cycles = group == 1 and 12 or 15
+            else
+                cycles = 8
+            end
+            expectEqual(cpu:step(), cycles,
+                string.format("CB %02X timing", cbOpcode))
+            expectEqual(registers:get16("PC"), 2,
+                string.format("CB %02X PC", cbOpcode))
+            expectEqual(registers:get8("R"), 2,
+                string.format("CB %02X refresh increment", cbOpcode))
+
+            if group == 0 then
+                local result, flags = rotateReference(originalValue, carryIn, operation)
+                local actual
+                if registerCode == 6 then
+                    actual = memory[0x2000]
+                else
+                    actual = registers:get8(({ "B", "C", "D", "E", "H", "L", false, "A" })[registerCode + 1])
+                end
+                expectEqual(actual, result,
+                    string.format("CB %02X rotate/shift result", cbOpcode))
+                expectEqual(registers:get8("F"), flags,
+                    string.format("CB %02X rotate/shift flags", cbOpcode))
+            elseif group == 1 then
+                local isSet = bit32.band(originalValue, bit32.lshift(1, operation)) ~= 0
+                local expectedFlags = bit32.bor(FLAG.C, FLAG.H)
+                local flagSource = registerCode == 6 and 0x20 or originalValue
+                expectedFlags = bit32.bor(expectedFlags,
+                    bit32.band(flagSource, bit32.bor(FLAG.X, FLAG.Y)))
+                if not isSet then
+                    expectedFlags = bit32.bor(expectedFlags, FLAG.Z, FLAG.PV)
+                elseif operation == 7 then
+                    expectedFlags = bit32.bor(expectedFlags, FLAG.S)
+                end
+                expectEqual(registers:get8("F"), expectedFlags,
+                    string.format("CB %02X BIT flags", cbOpcode))
+                local actual = registerCode == 6 and memory[0x2000]
+                    or registers:get8(({ "B", "C", "D", "E", "H", "L", false, "A" })[registerCode + 1])
+                expectEqual(actual, originalValue,
+                    string.format("CB %02X BIT does not modify operand", cbOpcode))
+            else
+                local expected = group == 2
+                    and bit32.band(originalValue, bit32.bnot(bit32.lshift(1, operation)))
+                    or bit32.bor(originalValue, bit32.lshift(1, operation))
+                local actual
+                if registerCode == 6 then
+                    actual = memory[0x2000]
+                else
+                    actual = registers:get8(({ "B", "C", "D", "E", "H", "L", false, "A" })[registerCode + 1])
+                end
+                expectEqual(actual, expected,
+                    string.format("CB %02X RES/SET result", cbOpcode))
+                expectEqual(registers:get8("F"), 0xC5,
+                    string.format("CB %02X RES/SET preserves flags", cbOpcode))
+            end
+        end
+    end
+
     -- Unsupported prefixes fail loudly instead of silently becoming NOP.
     do
-        local cpu = createMachine({ [0] = 0xCB })
+        local cpu = createMachine({ [0] = 0xDD })
         local ok, message = pcall(function()
             cpu:step()
         end)
-        expectEqual(ok, false, "unsupported CB prefix")
+        expectEqual(ok, false, "unsupported DD prefix")
         assert(string.find(tostring(message), "Unsupported Z80 opcode", 1, true) ~= nil,
             "unsupported opcode error must identify the failure")
     end
