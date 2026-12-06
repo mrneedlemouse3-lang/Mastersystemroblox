@@ -49,8 +49,9 @@ local function copyArray(source)
 end
 
 local function updateToneRegister(self, index, value)
+    -- The register is the reload value, not the live countdown. A write
+    -- changes the next reload without resetting the current half-wave.
     self.toneRegisters[index] = value
-    self.toneCounters[index] = effectiveTonePeriod(value)
     if value <= 1 then
         self.toneOutputs[index] = true
     end
