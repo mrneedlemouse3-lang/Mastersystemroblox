@@ -148,3 +148,35 @@ A correção recente de backdrop também foi registrada: o índice da cor de bor
 `Machine.lua` liga a RAM de sistema, mapper Sega padrão, barramento de memória, barramento I/O, VDP e Z80CPU numa instância. O construtor recebe ROM como vetor de bytes e opções de região NTSC/PAL, perfil SMS1/SMS2, fill de RAM, valor open-bus e estado inicial Z80. `step()` executa uma instrução Z80 inteira, avança VDP pelo mesmo número de T-states e sincroniza sua linha INT; `runFor()` repete até o orçamento de ciclos; `reset()` restaura estado dos componentes preservando o wiring I/O; `getVideoFrame()` retorna pixels como índices de paleta e máscara de prioridade.
 
 `MachineTests.lua` cobre a escrita CPU→VDP via $BE/$BF, igualdade dos clocks, reset, opções PAL/SMS1, VINT para a entrada INT do Z80 e shape do frame de vídeo. A arquitetura é funcionalmente integrada no nível de instruções, não a nível M-cycle: eventos VDP ocorridos durante uma instrução completa só são entregues à CPU após o retorno de `step()`. Não existe ainda PSG/controles, memory control, ROM file loader ou renderização via EditableImage.
+
+## Referências de áudio e controles do Master System
+
+Fontes técnicas consultadas:
+- [SMS Power! — SN76489](https://www.smspower.org/Development/SN76489): clock de entrada 3.579.545 Hz (NTSC) / 3.546.893 Hz (PAL), divisor interno /16, fórmula de frequência, latch/data, registradores e volumes.
+- [SMS Power! — SN76489, seção de ruído](https://www.smspower.org/Development/SN76489#NoiseChannel): ruído com divisores 0x10/0x20/0x40 ou clock do terceiro tom, LFSR de 16 bits nos modelos SMS, taps 0 e 3 ($0009) para ruído branco e realimentação do bit 0 para ruído periódico.
+- [SMS Power! — SMS Official Docs](https://www.smspower.org/Development/SMSOfficialDocs): porta $7F para escrita PSG; $3F para controle de direção/níveis das linhas; $DC/$DD para leitura de controles.
+- [SMS Power! — Peripheral Ports](https://www.smspower.org/Development/PeripheralPorts): bits ativos-baixos, atribuição dos botões, comportamento de TH/TR e faixas espelhadas de $3F, $DC e $DD.
+
+### Modelo SN76489 em Luau
+
+`PSG.lua` é um modelo independente em Luau, conectado ao espaço I/O pela escrita em $7F. Os quatro canais possuem registradores de atenuação de quatro bits; os três canais de tom usam divisores de dez bits. O modo SMS tratado aqui força nível positivo quando o divisor de tom é 0 ou 1; divisores de 2 a 1023 geram onda quadrada na frequência nominal `clock/(32 × divisor)`. Isso também permite que software use o estado de nível constante em técnicas de reprodução de amostras.
+
+O protocolo de escrita é `%1cctdddd` para latch/dado e `%0-DDDDDD` para bytes de continuação. O byte de continuação não troca o registrador selecionado. A escrita atualiza imediatamente o valor de frequência ou de volume, e a escrita do controle de ruído reinicializa o LFSR. O canal de ruído usa a seleção de taxa fixa ou transições de subida do terceiro tom; o LFSR SMS tem 16 bits, seed `$8000`, shift para a direita, realimentação XOR dos bits 0 e 3 em bit 15 no ruído branco e realimentação de bit 0 no modo periódico.
+
+A tabela de atenuação digital usa razões lineares calculadas para degraus ideais de 2 dB, com o valor $F silenciado. Essa é uma aproximação do mixer: não modela a resposta DC/AC, leakage, clipping do estágio de saída ou diferenças analógicas SMS1/SMS2 documentadas. A região da máquina seleciona 3.579.545 Hz NTSC ou 3.546.893 Hz PAL para o divisor e o relógio de amostragem.
+
+`PSG:advanceTStates()` converte os T-states em clocks internos /16. Quando `sampleRate` é diferente de zero, as amostras mono normalizadas são produzidas com temporização derivada do clock e guardadas em buffer circular limitado; `drainSamples()` retira o PCM. O buffer não depende de `Sound`, `AudioPlayer` ou outras APIs Roblox. O scheduler atual avança o PSG após cada instrução Z80 completa; a posição exata de um write na janela I/O ainda não está alinhada ao M-cycle.
+
+### Portas de controles em Luau
+
+`ControllerPorts.lua` fornece o estado digital de P1/P2, lido pela CPU em $DC/$DD. As entradas de joypad são ativas-baixas: 1 indica botão solto e 0 indica pressionado. P1 ocupa os seis bits baixos de $DC; as direções Up/Down de P2 usam os dois bits altos de $DC e Left/Right/Button1/Button2 de P2 usam os quatro bits baixos de $DD. RESET e CONT ficam altos no perfil de joypad comum.
+
+O registrador $3F armazena direções e níveis de saída para TR/TH. A implementação expõe TH como input (pull-up) ou output (nível selecionado) e instala os espelhos padrão: $3F em portas ímpares $01–$3F, $DC em portas pares $C0–$FE e $DD em portas ímpares $C1–$FF. TR ainda não é modelado como um fio independente, e Light Phaser, Sports Pad, reset físico e captura de posição do feixe não estão implementados.
+
+### Integração e cobertura
+
+`Machine.lua` instancia o PSG e os controles em cada máquina independente. `Machine:step()` avança o PSG pelo total agregado de T-states da instrução; a entrada externa pode usar `Machine:setControllerButton(player, button, pressed)`. `Machine.new(..., {sampleRate = 44100})` habilita captura PCM; `Machine:drainAudioSamples()` retira os valores. As portas não introduzem dependência do núcleo em serviços Roblox.
+
+`PSGTests.lua` verifica latch/data, volume, tom, ruído/LFSR, clocks NTSC/PAL, mixer, captura PCM e buffer limitado. `ControllerPortsTests.lua` verifica bits ativos-baixos, P1/P2, espelhos e linhas TH. `MachineTests.lua` testa CPU OUT→PSG, leitura de joystick pela porta/mirror e captura PCM. Esses testes foram adicionados, mas ainda não executados num runtime Luau/Roblox Studio nesta sessão.
+
+Os detalhes do SN76489 variam entre componentes integrados/discretos e saídas analógicas de revisão. O modelo não deve ser considerado fiel em amplitude/forma de onda até ser comparado com ROMs de diagnóstico e hardware ou uma referência de emulação validada. Fontes primárias: SMS Power SN76489 e SMS Official Docs; o mapa de portas é complementado pela página Peripheral Ports.
