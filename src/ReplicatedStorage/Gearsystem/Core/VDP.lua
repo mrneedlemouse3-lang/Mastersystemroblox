@@ -153,6 +153,13 @@ function VDP:isInterruptLineAsserted()
     return self.frameInterruptPending and interruptEnabled
 end
 
+function VDP:syncCPUInterrupt(cpu)
+    assert(type(cpu) == "table", "VDP requires a CPU instance")
+    assert(type(cpu.setInterruptLine) == "function",
+        "CPU must implement setInterruptLine(asserted, dataBusByte)")
+    cpu:setInterruptLine(self:isInterruptLineAsserted(), 0xFF)
+end
+
 function VDP:setSpriteOverflow()
     self.spriteOverflow = true
 end
