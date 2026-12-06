@@ -157,6 +157,49 @@ local function run()
             "machine reset releases controller buttons")
     end
 
+    -- Port $3E controls the cartridge window, work RAM and controller I/O
+    -- independently; reset restores the direct-cartridge machine profile.
+    do
+        local machine = Machine.new(makeROM())
+        expectEqual(machine.memoryControl:getValue(), 0xAB,
+            "machine starts with BIOS-post-boot cartridge profile")
+        expectEqual(machine.memoryBus:read(0x0000), 0,
+            "machine cartridge starts enabled")
+        machine.memoryBus:write(0xC000, 0x5A)
+
+        machine.ioBus:write(0x003E, 0xEB) -- Disable cartridge.
+        expectEqual(machine.memoryBus:read(0x0000), 0xFF,
+            "memory control disables cartridge ROM")
+        expectEqual(machine.memoryBus:read(0xC000), 0x5A,
+            "cartridge disable preserves internal RAM")
+        machine.ioBus:write(0x003E, 0xBB) -- Disable internal RAM.
+        expectEqual(machine.memoryBus:read(0xC000), 0xFF,
+            "memory control disables internal RAM")
+        expectEqual(machine.memoryBus:write(0xC000, 0xA5), false,
+            "memory control blocks writes to disabled RAM")
+
+        machine:setControllerButton(1, "Up", true)
+        machine.ioBus:write(0x003E, 0xAF) -- Disable controller I/O only.
+        expectEqual(machine.ioBus:read(0x00DC), 0xFF,
+            "memory control disables joypad input")
+        machine.ioBus:write(0x003E, 0xAB)
+        expectEqual(machine.memoryBus:read(0x0000), 0,
+            "machine re-enables cartridge")
+        expectEqual(machine.memoryBus:read(0xC000), 0x5A,
+            "machine restores original RAM contents")
+        expectEqual(machine.ioBus:read(0x00DC), 0xFE,
+            "machine re-enables controller input")
+
+        machine.ioBus:write(0x003E, 0xFF)
+        machine:reset()
+        expectEqual(machine.memoryControl:getValue(), 0xAB,
+            "machine reset restores configured memory control")
+        expectEqual(machine.memoryBus:read(0x0000), 0,
+            "machine reset restores cartridge access")
+        expectEqual(machine.memoryBus:read(0xC000), 0,
+            "machine reset restores system RAM access and contents")
+    end
+
     return true
 end
 
