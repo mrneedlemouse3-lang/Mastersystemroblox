@@ -610,6 +610,7 @@ local function run()
                 BC = 0x8123,
                 DE = 0x4455,
                 HL = 0x2000,
+                WZ = 0x2800,
             })
             local registers = cpu:getRegisters()
             local carryIn = 1
@@ -642,7 +643,7 @@ local function run()
             elseif group == 1 then
                 local isSet = bit32.band(originalValue, bit32.lshift(1, operation)) ~= 0
                 local expectedFlags = bit32.bor(FLAG.C, FLAG.H)
-                local flagSource = registerCode == 6 and 0x20 or originalValue
+                local flagSource = registerCode == 6 and 0x28 or originalValue
                 expectedFlags = bit32.bor(expectedFlags,
                     bit32.band(flagSource, bit32.bor(FLAG.X, FLAG.Y)))
                 if not isSet then
@@ -672,6 +673,32 @@ local function run()
                     string.format("CB %02X RES/SET preserves flags", cbOpcode))
             end
         end
+    end
+
+    -- BIT (HL) takes undocumented X/Y from the pre-existing MEMPTR latch,
+    -- while BIT (IX+d) takes them from the newly calculated indexed address.
+    do
+        local cpu = createMachine({
+            [0] = 0xCB, [1] = 0x46, -- BIT 0,(HL)
+            [0x2000] = 0x01,
+        }, { HL = 0x2000, AF = 0x0001, WZ = 0x2800 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 12, "BIT 0,(HL) T-states")
+        expectEqual(registers:get8("F"), 0x39,
+            "BIT (HL) sources X/Y from old MEMPTR, preserving carry")
+        expectEqual(registers:get16("WZ"), 0x2800,
+            "BIT (HL) does not replace MEMPTR with HL")
+
+        local indexed = createMachine({
+            [0] = 0xDD, [1] = 0xCB, [2] = 0x01, [3] = 0x46,
+            [0x2001] = 0x01,
+        }, { IX = 0x2000, AF = 0x0001, WZ = 0x0000 })
+        local indexedRegisters = indexed:getRegisters()
+        expectEqual(indexed:step(), 20, "BIT 0,(IX+d) T-states")
+        expectEqual(indexedRegisters:get8("F"), 0x39,
+            "BIT (IX+d) sources X/Y from effective indexed address")
+        expectEqual(indexedRegisters:get16("WZ"), 0x2001,
+            "BIT (IX+d) first loads effective address into MEMPTR")
     end
 
     -- ED 16-bit arithmetic covers carry-in, half-carry, overflow, sign,
