@@ -18,6 +18,8 @@ local SegaMapper = require(Core:WaitForChild("SegaMapper"))
 local Bus = require(Core:WaitForChild("Bus"))
 local IOPortBus = require(Core:WaitForChild("IOPortBus"))
 local VDP = require(Core:WaitForChild("VDP"))
+local PSG = require(Core:WaitForChild("PSG"))
+local ControllerPorts = require(Core:WaitForChild("ControllerPorts"))
 local Z80CPU = require(Core:WaitForChild("Z80CPU"))
 
 local function copyState(state)
@@ -52,6 +54,13 @@ function Machine.new(romBytes, options)
         region = options.region or "ntsc",
     })
     self.vdp:mapToIOBus(self.ioBus)
+    self.psg = PSG.new({
+        sampleRate = options.sampleRate or 0,
+        sampleBufferCapacity = options.sampleBufferCapacity,
+    })
+    self.psg:mapToIOBus(self.ioBus)
+    self.controllers = ControllerPorts.new()
+    self.controllers:mapToIOBus(self.ioBus)
 
     self.initialCPUState = copyState(options.cpuState)
     self.cpu = Z80CPU.new(self.memoryBus, self.initialCPUState, self.ioBus)
@@ -64,6 +73,7 @@ end
 function Machine:step()
     local consumed = self.cpu:step()
     self.vdp:advanceTStates(consumed, self.cpu)
+    self.psg:advanceTStates(consumed)
     self.totalTStates = self.totalTStates + consumed
     return consumed
 end
@@ -87,6 +97,8 @@ function Machine:reset(cpuState)
     self.memory:reset(self.ramFillValue)
     self.mapper:reset()
     self.vdp:reset()
+    self.psg:reset()
+    self.controllers:reset()
     self.cpu:reset(self.initialCPUState)
     self.totalTStates = 0
 end
@@ -103,6 +115,15 @@ function Machine:getVideoFrame()
     return self.vdp:renderFrame()
 end
 
+-- Return captured mono PCM samples when Machine.new was given sampleRate.
+function Machine:drainAudioSamples(maxSamples)
+    return self.psg:drainSamples(maxSamples)
+end
+
+function Machine:setControllerButton(player, button, pressed)
+    self.controllers:setButton(player, button, pressed)
+end
+
 function Machine:getSnapshot()
     return {
         totalTStates = self.totalTStates,
@@ -114,6 +135,8 @@ function Machine:getSnapshot()
         tStatesIntoScanline = self.vdp.tStatesIntoScanline,
         interruptLineAsserted = self.cpu:isINTLineAsserted(),
         vdp = self.vdp:getSnapshot(),
+        psg = self.psg:getSnapshot(),
+        controllers = self.controllers:getSnapshot(),
     }
 end
 
