@@ -180,3 +180,19 @@ O registrador $3F armazena direções e níveis de saída para TR/TH. A implemen
 `PSGTests.lua` verifica latch/data, volume, tom, ruído/LFSR, clocks NTSC/PAL, mixer, captura PCM e buffer limitado. `ControllerPortsTests.lua` verifica bits ativos-baixos, P1/P2, espelhos e linhas TH. `MachineTests.lua` testa CPU OUT→PSG, leitura de joystick pela porta/mirror e captura PCM. Esses testes foram adicionados, mas ainda não executados num runtime Luau/Roblox Studio nesta sessão.
 
 Os detalhes do SN76489 variam entre componentes integrados/discretos e saídas analógicas de revisão. O modelo não deve ser considerado fiel em amplitude/forma de onda até ser comparado com ROMs de diagnóstico e hardware ou uma referência de emulação validada. Fontes primárias: SMS Power SN76489 e SMS Official Docs; o mapa de portas é complementado pela página Peripheral Ports.
+
+## Port $3E — memória e seleção de slots
+
+Referências consultadas:
+- [SMS Power! — SMS Official Docs, Memory Enables](https://www.smspower.org/Development/SMSOfficialDocs): bit 2 controla habilitação do joystick; bit 3 BIOS ROM; bit 4 RAM interna; bits 5/6 card/cartucho; bit 7 expansão. Os bits de habilitação são ativos-baixos.
+- [SMS Power! — Port $3E](https://www.smspower.org/Development/Port3E): descrição do arbitro de slots, BIOS, cartucho, card, expansão e RAM; bit 2 pode desabilitar o chip de I/O no hardware compatível.
+- [SMS Power! — Memory Map](https://www.smspower.org/Development/MemoryMap) e [RAM](https://www.smspower.org/Development/RAM): janelas cartucho $0000-$BFFF, RAM de sistema $C000-$DFFF espelhada em $E000-$FFFF e comportamento dos registradores de mapper no espelho RAM.
+- [Gearsystem upstream — smstech.md](https://github.com/drhelius/Gearsystem/blob/master/skills/gearsystem-debugging/references/smstech.md): observa que alguns jogos iniciam com `$3E=$AB` após o BIOS selecionar cartucho; esse valor habilita cartucho, RAM e chip de controles, desabilitando BIOS/card/expansão.
+
+`MemoryControl.lua` modela o registro com máscaras ativas-baixas e espelhos de escrita nas portas pares $00-$3E. A máquina sem BIOS começa em `$AB` para que PC=$0000 acesse diretamente a ROM fornecida e a RAM interna esteja disponível. Essa é uma decisão de inicialização do emulador inspirada no estado comum pós-BIOS, não uma imitação do estado físico de power-on. `Machine.new` permite substituir esse estado por `memoryControlValue` e `reset()` o restaura.
+
+`Bus.lua` recebe a referência do `MemoryControl`: bit 6 alto impede a resposta do cartucho e retorna $FF na janela $0000-$BFFF; bit 4 alto deixa a RAM interna indisponível para leituras e escritas em $C000-$FFFF. Quando o cartucho está desabilitado, writes nos endereços de mapper ainda podem permanecer no espelho RAM se a RAM interna estiver habilitada, mas não alteram os registradores do cartucho. Quando RAM está desabilitada, writes de RAM não são armazenados; writes do mapper continuam possíveis se o cartucho estiver habilitado.
+
+O bit 2 controla somente a interface de controles neste perfil: desabilita leituras $DC/$DD e writes $3F. VDP e PSG continuam separados nas suas portas $BE/$BF/$7E e $7F. BIOS, card, expansão e cartucho com SRAM ainda não são dispositivos mapeados; as suas flags são expostas em snapshot, mas apenas cartucho, RAM e controles digitais têm gating funcional nesta camada.
+
+`MemoryControlTests.lua`, `BusTests.lua`, `ControllerPortsTests.lua` e `MachineTests.lua` foram ampliados para verificar bits ativos-baixos, mirror de portas, bloqueio independente de cartucho/RAM/controles e reset. Estes testes foram escritos e revisados, mas ainda não executados em runtime Luau/Roblox Studio nesta sessão.
