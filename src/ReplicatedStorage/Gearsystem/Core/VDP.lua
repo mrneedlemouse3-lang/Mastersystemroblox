@@ -55,7 +55,6 @@ function VDP:reset()
     self.controlLatch = nil
     self.frameInterruptPending = false
     self.spriteOverflow = false
-    self.spriteIndex = 0
     self.spriteCollision = false
 end
 
@@ -96,6 +95,8 @@ function VDP:writeControl(value)
 
     if self.controlLatch == nil then
         self.controlLatch = value
+        -- The first control byte updates the low address byte immediately.
+        self.address = math.floor(self.address / 0x100) * 0x100 + value
         return
     end
 
@@ -130,12 +131,10 @@ function VDP:readStatus()
     if self.spriteCollision then
         status = status + 0x20
     end
-    status = status + (self.spriteIndex % 0x20)
 
     self.frameInterruptPending = false
     self.spriteOverflow = false
     self.spriteCollision = false
-    self.spriteIndex = 0
     self.controlLatch = nil
     return status
 end
@@ -154,11 +153,7 @@ function VDP:isInterruptLineAsserted()
     return self.frameInterruptPending and interruptEnabled
 end
 
-function VDP:setSpriteOverflow(spriteIndex)
-    if spriteIndex == nil then
-        spriteIndex = 0
-    end
-    self.spriteIndex = assertIntegerInRange(spriteIndex, 0, 0x1F, "Sprite index")
+function VDP:setSpriteOverflow()
     self.spriteOverflow = true
 end
 
@@ -217,7 +212,6 @@ function VDP:getSnapshot()
         frameInterruptPending = self.frameInterruptPending,
         interruptLineAsserted = self:isInterruptLineAsserted(),
         spriteOverflow = self.spriteOverflow,
-        spriteIndex = self.spriteIndex,
         spriteCollision = self.spriteCollision,
     }
 end
