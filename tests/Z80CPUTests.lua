@@ -876,13 +876,29 @@ local function run()
         expectEqual(registers:get16("HL"), 0x2001, "LDIR increments source")
         expectEqual(registers:get16("DE"), 0x3001, "LDIR increments destination")
         expectEqual(registers:get8("F"), 0xE5, "LDIR intermediate flags")
+        expectEqual(registers:get16("WZ"), 0x0001, "LDIR repeat MEMPTR is PC plus one")
 
         expectEqual(cpu:step(), 16, "LDIR final iteration T-states")
         expectEqual(memory[0x3001], 0x33, "LDIR second byte")
         expectEqual(registers:get16("PC"), 2, "LDIR exits after BC reaches zero")
         expectEqual(registers:get16("BC"), 0, "LDIR completes count")
         expectEqual(registers:get8("F"), 0xE1, "LDIR final flags clear P/V")
-        expectEqual(registers:get16("WZ"), 0x4567, "LDIR leaves MEMPTR unchanged")
+        expectEqual(registers:get16("WZ"), 0x0001, "LDIR final iteration preserves repeat MEMPTR")
+    end
+
+    -- A terminating LDIR whose first byte completes BC=0 must leave WZ intact.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0xB0,
+            [0x2000] = 0xA5,
+        }, { HL = 0x2000, DE = 0x3000, BC = 1, WZ = 0x5678 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 16, "LDIR one-byte completion T-states")
+        expectEqual(memory[0x3000], 0xA5, "LDIR one-byte copy")
+        expectEqual(registers:get16("BC"), 0, "LDIR one-byte count reaches zero")
+        expectEqual(registers:get16("PC"), 2, "LDIR one-byte does not repeat")
+        expectEqual(registers:get16("WZ"), 0x5678,
+            "LDIR without a repeat leaves MEMPTR unchanged")
     end
 
     -- LDD runs the same transfer in the reverse direction without repeating.
@@ -923,6 +939,8 @@ local function run()
             "CPIR clears P/V when count reaches zero")
         expectEqual(bit32.band(registers:get8("F"), FLAG.C), FLAG.C,
             "CPIR preserves carry")
+        expectEqual(registers:get16("WZ"), 0x0002,
+            "CPIR final compare increments the previous repeat MEMPTR")
     end
 
     -- INI uses the original BC value on the I/O address lines and decrements
@@ -1094,11 +1112,12 @@ local function run()
         expectEqual(registers:get16("HL"), 0x2000, "LDDR decrements HL")
         expectEqual(registers:get16("DE"), 0x3000, "LDDR decrements DE")
         expectEqual(registers:get16("PC"), 0, "LDDR repeats")
-        expectEqual(registers:get16("WZ"), 0x4567, "LDDR leaves MEMPTR unchanged")
+        expectEqual(registers:get16("WZ"), 0x0001, "LDDR repeat MEMPTR is PC plus one")
         expectEqual(cpu:step(), 16, "LDDR final iteration T-states")
         expectEqual(memory[0x3000], 0x30, "LDDR second byte")
         expectEqual(registers:get16("BC"), 0, "LDDR finishes transfer")
         expectEqual(registers:get16("PC"), 2, "LDDR exits repeat")
+        expectEqual(registers:get16("WZ"), 0x0001, "LDDR final iteration preserves repeat MEMPTR")
     end
 
     -- CPDR scans backwards, repeats on mismatch, and stops on a match.
