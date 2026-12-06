@@ -1,0 +1,121 @@
+-- Deterministic integration tests for a complete SMS machine instance.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Core = ReplicatedStorage:WaitForChild("Gearsystem"):WaitForChild("Core")
+local Machine = require(Core:WaitForChild("Machine"))
+
+local function expectEqual(actual, expected, label)
+    assert(actual == expected, string.format(
+        "%s: expected %s, got %s",
+        label, tostring(expected), tostring(actual)
+    ))
+end
+
+local function makeROM(program)
+    local rom = {}
+    for index = 1, 0x4000 do
+        rom[index] = 0x00 -- NOP-filled 16 KiB test cartridge.
+    end
+    for address, value in pairs(program or {}) do
+        rom[address + 1] = value
+    end
+    return rom
+end
+
+local function run()
+    -- One Machine owns and wires the CPU, memory, Sega mapper, I/O bus and VDP.
+    do
+        local machine = Machine.new(makeROM({
+            [0] = 0x3E, [1] = 0x34, -- LD A,$34
+            [2] = 0xD3, [3] = 0xBF, -- OUT ($BF),A - command byte 1
+            [4] = 0x3E, [5] = 0x52, -- LD A,$52
+            [6] = 0xD3, [7] = 0xBF, -- OUT ($BF),A - VRAM write command
+            [8] = 0x3E, [9] = 0xA5, -- LD A,$A5
+            [10] = 0xD3, [11] = 0xBE, -- OUT ($BE),A - VRAM data
+        }))
+
+        expectEqual(machine:step(), 7, "machine LD A,n")
+        expectEqual(machine:step(), 11, "machine OUT control byte one")
+        expectEqual(machine:step(), 7, "machine second LD A,n")
+        expectEqual(machine:step(), 11, "machine OUT control byte two")
+        expectEqual(machine:step(), 7, "machine third LD A,n")
+        expectEqual(machine:step(), 11, "machine OUT VDP data")
+        expectEqual(machine.vdp:readVRAM(0x1234), 0xA5,
+            "single machine wires Z80 output to VDP VRAM")
+        expectEqual(machine:getTotalTStates(), machine.cpu:getTotalTStates(),
+            "machine and CPU clocks remain synchronized")
+        expectEqual(machine.vdp:getSnapshot().tStatesIntoScanline, 54,
+            "VDP clock advances after every completed instruction")
+    end
+
+    -- Machine options select hardware/region and provide an independent RAM
+    -- fill profile; reset restores all machine components without unmapping I/O.
+    do
+        local machine = Machine.new(makeROM(), {
+            region = "pal",
+            hardwareProfile = "sms1",
+            ramFillValue = 0xA5,
+        })
+        expectEqual(machine.vdp.region, "pal", "machine PAL region")
+        expectEqual(machine.vdp.hardwareProfile, "sms1", "machine SMS1 VDP profile")
+        expectEqual(machine.vdp:getTStatesPerScanline(), 230, "machine PAL line length")
+        expectEqual(machine.memory:read(0xC000), 0xA5, "configured RAM fill")
+        machine.memory:write(0xC000, 0x55)
+        machine:step()
+        machine.vdp:writeControl(0x20)
+        machine:reset()
+
+        expectEqual(machine:getTotalTStates(), 0, "machine reset clock")
+        expectEqual(machine.cpu:getTotalTStates(), 0, "CPU reset clock")
+        expectEqual(machine.vdp:getScanline(), 0, "VDP reset scanline")
+        expectEqual(machine.memory:read(0xC000), 0xA5, "RAM reset restores configured fill")
+        expectEqual(machine.vdp:getSnapshot().controlLatchPending, false,
+            "VDP reset clears command latch")
+        expectEqual(machine.ioBus:write(0x00BF, 0x20), true,
+            "VDP remains mapped after machine reset")
+    end
+
+    -- Machine.runFor advances CPU and VDP together. VINT raises the Z80 line
+    -- at the configured in-scanline phase and the next instruction boundary
+    -- accepts the interrupt.
+    do
+        local machine = Machine.new(makeROM(), {
+            cpuState = {
+                IFF1 = true,
+                IFF2 = true,
+                interruptMode = 1,
+            },
+        })
+        machine.ioBus:write(0x00BF, 0x20)
+        machine.ioBus:write(0x00BF, 0x81) -- Enable VINT.
+        local budget = 192 * 228 + 202
+        local consumed = machine:runFor(budget)
+        expectEqual(consumed, budget + 2,
+            "machine scheduler rounds up to whole CPU instructions")
+        expectEqual(machine:getFrameCount(), 0, "first frame has not wrapped")
+        expectEqual(machine.vdp:isFrameInterruptPending(), true,
+            "machine VDP VINT is pending")
+        expectEqual(machine.cpu:isINTLineAsserted(), true,
+            "machine forwards VDP VINT to Z80 INT")
+        expectEqual(machine:step(), 13, "machine accepts VDP interrupt")
+        expectEqual(machine.cpu:getRegisters():get16("PC"), 0x0038,
+            "machine interrupt vector IM 1")
+        expectEqual(machine:getTotalTStates(), machine.cpu:getTotalTStates(),
+            "machine clock remains equal to CPU clock after IRQ acknowledge")
+    end
+
+    -- Machine exposes a palette-indexed frame without forcing Roblox rendering.
+    do
+        local machine = Machine.new(makeROM())
+        machine.vdp:writeControl(0x04)
+        machine.vdp:writeControl(0x80) -- Enable Mode 4.
+        machine.vdp:writeControl(0x40)
+        machine.vdp:writeControl(0x81) -- Enable display.
+        local frame = machine:getVideoFrame()
+        expectEqual(#frame, 192, "machine frame height")
+        expectEqual(#frame[1], 256, "machine frame width")
+    end
+
+    return true
+end
+
+return { run = run }
