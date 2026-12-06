@@ -236,9 +236,15 @@ local function run()
 
     local otherSender = newSender()
     otherSender.inputState.Up = true
-    local otherBindings = newBindings(otherSender, newContextActionService())
+    local otherService = newContextActionService()
+    local otherBindings = newBindings(otherSender, otherService)
+    expectEqual(otherBindings:bind(), true,
+        "second binding source can be registered")
+    otherService:fire("HouseOne_Up", "Begin", { KeyCode = "W" })
+    expectEqual(#otherSender.calls, 0,
+        "existing held state is not resent or claimed by this adapter")
     expectEqual(otherBindings:destroy(), true,
-        "destroy succeeds before any action was bound")
+        "second binding source destroys")
     expectEqual(otherSender.inputState.Up, true,
         "destroy does not release a button owned by another input source")
     expectEqual(bindings:getSnapshot().bound, false,
@@ -274,6 +280,23 @@ local function run()
             Sink = "Sink",
         },
     })
+    local missingTouchSentinel = pcall(function()
+        SessionInputBindings.new({
+            contextActionService = newContextActionService(),
+            sender = newSender(),
+            keyMap = newKeyMap(),
+            createTouchButtons = true,
+            inputStates = {
+                Begin = "Begin",
+                End = "End",
+                Cancel = "Cancel",
+                Sink = "Sink",
+            },
+        })
+    end)
+    expectEqual(missingTouchSentinel, false,
+        "touch bindings require an Unknown KeyCode sentinel")
+
     local failed, failureReason = failing:bind()
     expectEqual(failed, false, "partial binding failure is reported")
     expectEqual(failureReason, "bind_action_failed",

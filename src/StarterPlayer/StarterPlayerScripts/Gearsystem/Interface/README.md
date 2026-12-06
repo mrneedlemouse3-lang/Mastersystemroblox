@@ -110,6 +110,8 @@ Forneça ao mapa pelo menos uma tecla/dispositivo por botão; é possível inclu
 
 Se uma tecla ficar pressionada enquanto o sender está inativo, o estado físico é guardado sem enviar entrada. Depois de aplicar um snapshot que torne o jogador P1/P2, chame bindings:refresh() para reconciliar teclas que continuam pressionadas. Não chame refresh após uma rejeição de proximidade: isso poderia reenviar imediatamente um comando que acabou de ser recusado. Chame destroy() ao sair da sessão; ele tenta liberar os botões ativos e remove todas as ações do ContextActionService.
 
+Quando createTouchButtons estiver ativo, também forneça UnknownKeyCode = Enum.KeyCode.Unknown; sem esse sentinel o construtor falha em vez de tratar todos os toques como uma única tecla indistinta. O ownership é atribuído apenas quando o sender muda realmente o estado, para que destroy() não solte um botão pressionado por outro componente.
+
 O módulo recebe os estados Begin/End/Cancel e o resultado Sink por injeção, permitindo testes sem Enum/Engine Roblox. A suíte usa doubles do ContextActionService e SessionInputSender; o posicionamento, aparência e comportamento efetivo dos botões móveis precisam ser validados no Studio em tela pequena e dispositivos com gamepad.
 
 ## StudioAudioStreamWriterAdapter.lua

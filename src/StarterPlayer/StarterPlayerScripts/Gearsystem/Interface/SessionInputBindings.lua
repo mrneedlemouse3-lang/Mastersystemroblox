@@ -81,6 +81,10 @@ function SessionInputBindings.new(options)
         and options.inputStates.Cancel ~= nil
         and options.inputStates.Sink ~= nil,
         "inputStates must provide Begin, End, Cancel and Sink values")
+    if options.createTouchButtons == true then
+        assert(options.inputStates.UnknownKeyCode ~= nil,
+            "Touch buttons require the Enum.KeyCode.Unknown sentinel")
+    end
 
     local actionNamePrefix = options.actionNamePrefix or "Gearsystem"
     assert(isNonEmptyString(actionNamePrefix),
@@ -150,6 +154,10 @@ function SessionInputBindings:_syncButton(button)
         return false, self.lastError
     end
 
+    -- Claim a button only when this adapter actually changed the sender's
+    -- state. If another input source already holds it, destroy() must not
+    -- release that other source's button.
+    self.ownedButtons[button] = desiredPressed
     self.lastError = nil
     return true
 end
@@ -166,11 +174,9 @@ function SessionInputBindings:_onAction(button, actionName, inputState, inputObj
     )
     if inputState == self.inputStates.Begin then
         self.heldInputs[button][inputIdentity] = true
-        self.ownedButtons[button] = true
     elseif inputState == self.inputStates.End
         or inputState == self.inputStates.Cancel then
         self.heldInputs[button][inputIdentity] = nil
-        self.ownedButtons[button] = true
     else
         return self.inputStates.Sink
     end
