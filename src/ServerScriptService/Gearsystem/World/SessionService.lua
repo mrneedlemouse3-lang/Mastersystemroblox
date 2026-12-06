@@ -26,6 +26,10 @@ local function isRemoteSignal(remote)
         and type(remote.FireClient) == "function"
 end
 
+local function isRemoteFunction(remote)
+    return remote ~= nil and type(remote.InvokeClient) == "function"
+end
+
 function SessionService.new(options)
     assert(type(options) == "table", "Session service options are required")
     assert(options.players ~= nil
@@ -55,6 +59,13 @@ function SessionService.new(options)
     self.getServerTimeNow = options.getServerTimeNow
     self.inputHistoryCapacity = options.inputHistoryCapacity
     self.remotes = options.remotes
+    self.replaySnapshotRemote = options.replaySnapshotRemote
+        or options.remotes.GetReplaySnapshot
+    if self.replaySnapshotRemote ~= nil then
+        assert(isRemoteFunction(self.replaySnapshotRemote),
+            "GetReplaySnapshot must be a RemoteFunction")
+    end
+    self.replaySnapshotCallback = nil
     self.connections = {}
     self.started = false
 
@@ -286,6 +297,26 @@ function SessionService:start()
         return false, "already_started"
     end
 
+    if self.replaySnapshotRemote ~= nil then
+        local readOK, existingCallback = pcall(function()
+            return self.replaySnapshotRemote.OnServerInvoke
+        end)
+        if not readOK or existingCallback ~= nil then
+            return false, "replay_remote_already_bound"
+        end
+
+        local callback = function(player, houseId)
+            return self:getReplaySnapshot(player, houseId)
+        end
+        local assigned = pcall(function()
+            self.replaySnapshotRemote.OnServerInvoke = callback
+        end)
+        if not assigned then
+            return false, "replay_remote_setup_failed"
+        end
+        self.replaySnapshotCallback = callback
+    end
+
     self.started = true
     self:_connect(self.remotes.StartSession.OnServerEvent, function(...)
         self:_handleStart(...)
@@ -310,6 +341,17 @@ function SessionService:start()
 end
 
 function SessionService:stop()
+    if self.replaySnapshotRemote ~= nil
+        and self.replaySnapshotCallback ~= nil then
+        pcall(function()
+            if self.replaySnapshotRemote.OnServerInvoke
+                == self.replaySnapshotCallback then
+                self.replaySnapshotRemote.OnServerInvoke = nil
+            end
+        end)
+        self.replaySnapshotCallback = nil
+    end
+
     for _, connection in ipairs(self.connections) do
         pcall(function()
             connection:Disconnect()

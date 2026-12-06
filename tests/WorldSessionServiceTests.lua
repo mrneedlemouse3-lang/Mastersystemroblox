@@ -57,6 +57,19 @@ local function newRemote()
     return remote
 end
 
+local function newRemoteFunction()
+    local remote = { OnServerInvoke = nil }
+    function remote:InvokeClient()
+        return true
+    end
+    function remote:invokeServer(player, ...)
+        assert(type(self.OnServerInvoke) == "function",
+            "OnServerInvoke is not installed")
+        return self.OnServerInvoke(player, ...)
+    end
+    return remote
+end
+
 local function newPlayers(playerList)
     local byUserId = {}
     for _, player in ipairs(playerList) do
@@ -151,6 +164,7 @@ local function run()
         LeaveSession = newRemote(),
         SessionUpdate = newRemote(),
         RequestResult = newRemote(),
+        GetReplaySnapshot = newRemoteFunction(),
     }
 
     local serverNow = 500
@@ -175,6 +189,8 @@ local function run()
 
     local started, reason = service:start()
     expectEqual(started, true, "service starts")
+    expectEqual(type(remotes.GetReplaySnapshot.OnServerInvoke), "function",
+        "service installs the replay RemoteFunction callback")
     started, reason = service:start()
     expectEqual(started, false, "service start is idempotent")
     expectEqual(reason, "already_started", "second start rejection")
@@ -216,6 +232,19 @@ local function run()
         "new spectator receives complete retained history")
     expectEqual(replay.snapshot.sessionId, snapshot.sessionId,
         "replay response is bound to the active session")
+    local remoteReplayAllowed, remoteReplay = remotes.GetReplaySnapshot:invokeServer(
+        spectator, "house-one"
+    )
+    expectEqual(remoteReplayAllowed, true,
+        "authorized member can invoke the replay RemoteFunction")
+    expectEqual(remoteReplay.snapshot.sessionId, snapshot.sessionId,
+        "RemoteFunction returns the authorized session history")
+    local remoteReplayDenied, remoteReplayReason =
+        remotes.GetReplaySnapshot:invokeServer(outsider, "house-one")
+    expectEqual(remoteReplayDenied, false,
+        "unauthorized player cannot invoke replay history")
+    expectEqual(remoteReplayReason, "not_allowed_to_watch",
+        "RemoteFunction preserves server authorization errors")
     local outsiderReplay, outsiderReplayReason = service:getReplaySnapshot(
         outsider, "house-one"
     )
@@ -325,6 +354,8 @@ local function run()
         nil, "spectator role ends with the session")
 
     expectEqual(service:stop(), true, "service stops")
+    expectEqual(remotes.GetReplaySnapshot.OnServerInvoke, nil,
+        "service unbinds the replay RemoteFunction on stop")
     remotes.StartSession:fireServer(owner, "house-one", "duo")
     expectEqual(service.sessionManager:getSnapshot("house-one"), nil,
         "stopped service no longer handles requests")
