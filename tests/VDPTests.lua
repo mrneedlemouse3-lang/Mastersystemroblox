@@ -50,6 +50,17 @@ local function run()
         expectEqual(vdp:getSnapshot().address, 0, "VDP address reset")
     end
 
+    -- The first control byte immediately updates the low address byte
+    -- and leaves the command sequence pending until the second byte.
+    do
+        local vdp = VDP.new()
+        vdp:writeControl(0x56)
+        expectEqual(vdp:getSnapshot().address, 0x0056,
+            "first control byte updates low address")
+        expectEqual(vdp:getSnapshot().controlLatchPending, true,
+            "first control byte arms command latch")
+    end
+
     -- Control command selects a 14-bit VRAM write address and writes bytes.
     do
         local vdp = VDP.new()
@@ -169,10 +180,10 @@ local function run()
         local ports = IOPortBus.new()
         vdp:mapToIOBus(ports)
         vdp:setFrameInterruptPending(true)
-        vdp:setSpriteOverflow(7)
+        vdp:setSpriteOverflow()
         vdp:setSpriteCollision(true)
 
-        expectEqual(ports:read(0x00BF), 0xE7, "VDP status flags and sprite index")
+        expectEqual(ports:read(0x00BF), 0xE0, "VDP status flags")
         expectEqual(vdp:isFrameInterruptPending(), false, "status read clears frame pending")
         expectEqual(vdp:readStatus(), 0, "status flags clear after read")
     end
