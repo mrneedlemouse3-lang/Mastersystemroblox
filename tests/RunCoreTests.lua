@@ -1,0 +1,20 @@
+-- Run all deterministic Gearsystem Core tests from Roblox Studio.
+local testRoot = game:GetService("ServerStorage"):WaitForChild("GearsystemTests")
+
+local testModules = {
+    "MemoryTests",
+    "SegaMapperTests",
+    "BusTests",
+}
+
+local function run()
+    for _, moduleName in ipairs(testModules) do
+        local suite = require(testRoot:WaitForChild(moduleName))
+        assert(type(suite.run) == "function", moduleName .. " must expose run()")
+        assert(suite.run() == true, moduleName .. " did not complete successfully")
+    end
+
+    return true
+end
+
+return { run = run }
