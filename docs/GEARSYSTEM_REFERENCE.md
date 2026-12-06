@@ -237,7 +237,7 @@ Os registros MEMPTR/WZ têm regras específicas: INI/IND deixam WZ em BC origina
 
 `Z80ALUTests.lua` percorre os 256 valores e ambos os estados de carry para cada operação de rotate/shift CB, todos os bits BIT e helpers RES/SET. `Z80CPUTests.lua` percorre os 256 opcodes CB e verifica valores, flags, PC, R e ciclos, e inclui casos para ADC/SBC HL, cargas de pares, NEG, RETN, I/R, RRD/RLD, LDIR/LDD, CPIR, INI/INIR/IND e OUTI/OUTD/OTIR. Os testes são escritos, mas ainda não executados num runtime Luau/Roblox Studio nesta sessão.
 
-Prefixos DD/FD, os opcodes ED restantes e operações M-cycle ainda são lacunas críticas para compatibilidade com jogos reais. A presença de todos os códigos CB no decoder não significa validação integral de timing, MEMPTR ou comportamento de todos os clones Z80.
+Os prefixos DD/FD possuem apenas a primeira fatia IX/IY documentada na seção seguinte; opcodes ED restantes e operações M-cycle ainda são lacunas críticas para compatibilidade com jogos reais. A presença de todos os códigos CB no decoder não significa validação integral de timing, MEMPTR ou comportamento de todos os clones Z80.
 ## CPU Z80 — indexação DD/FD (IX/IY)
 
 Referências de hardware consultadas:
