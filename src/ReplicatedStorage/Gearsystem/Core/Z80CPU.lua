@@ -594,6 +594,13 @@ function Z80CPU:_servicePendingInterrupt()
 
     if self.pendingINT ~= nil and registers.IFF1 and self.eiDelay == 0 then
         local dataBusByte = self.pendingINT
+        local mode = registers:getInterruptMode()
+        if mode == 0 then
+            assert(dataBusByte >= 0xC7 and dataBusByte <= 0xFF
+                and dataBusByte % 8 == 7,
+                string.format("Unsupported IM 0 interrupt opcode 0x%02X", dataBusByte))
+        end
+
         self.pendingINT = nil
         self.halted = false
         registers:setInterruptFlipFlops(false, false)
@@ -602,7 +609,6 @@ function Z80CPU:_servicePendingInterrupt()
 
         local destination
         local cycles
-        local mode = registers:getInterruptMode()
         if mode == 2 then
             local vectorAddress = registers:get8("I") * 0x100 + dataBusByte
             destination = self:_readWord(vectorAddress)
@@ -611,11 +617,8 @@ function Z80CPU:_servicePendingInterrupt()
             destination = 0x0038
             cycles = 13
         else
-            -- IM 0 executes the instruction supplied by the interrupting
-            -- device. The SMS VDP convention is RST $38 (data bus = $FF).
-            assert(dataBusByte >= 0xC7 and dataBusByte <= 0xFF
-                and dataBusByte % 8 == 7,
-                string.format("Unsupported IM 0 interrupt opcode 0x%02X", dataBusByte))
+            -- IM 0 executes the RST instruction supplied by the device.
+            -- The SMS VDP convention is RST $38 (data bus = $FF).
             destination = dataBusByte - 0xC7
             cycles = 13
         end
