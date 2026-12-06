@@ -57,6 +57,7 @@ function ControllerPorts.new(memoryControl)
     -- All four TR/TH pins default to input; output levels default high.
     self.controlRegister = 0xFF
     self.memoryControl = memoryControl
+    self.thTransitionCallback = nil
     return self
 end
 
@@ -97,6 +98,13 @@ function ControllerPorts:isEnabled()
         or self.memoryControl:isControllerIOEnabled()
 end
 
+function ControllerPorts:setTHTransitionCallback(callback)
+    assert(callback == nil or type(callback) == "function",
+        "TH transition callback must be a function or nil")
+    self.thTransitionCallback = callback
+    return true
+end
+
 function ControllerPorts:writeControl(value)
     assert(type(value) == "number" and value % 1 == 0
         and value >= 0 and value <= 0xFF,
@@ -104,7 +112,24 @@ function ControllerPorts:writeControl(value)
     if not self:isEnabled() then
         return false
     end
+
+    local previousPins = self:readPortDD()
     self.controlRegister = value
+    local currentPins = self:readPortDD()
+    local callback = self.thTransitionCallback
+    if callback ~= nil then
+        local transitions = {
+            { player = 1, mask = 0x40 },
+            { player = 2, mask = 0x80 },
+        }
+        for _, pin in ipairs(transitions) do
+            local wasHigh = bit32.band(previousPins, pin.mask) ~= 0
+            local isHigh = bit32.band(currentPins, pin.mask) ~= 0
+            if wasHigh ~= isHigh then
+                callback(pin.player, wasHigh, isHigh)
+            end
+        end
+    end
     return true
 end
 

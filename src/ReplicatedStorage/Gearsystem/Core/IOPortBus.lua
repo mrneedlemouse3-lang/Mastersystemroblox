@@ -39,8 +39,23 @@ function IOPortBus:mapPort(port, handler)
         "I/O port write handler must be a function")
     assert(handler.read ~= nil or handler.write ~= nil,
         "I/O port handler must implement read or write")
-    assert(self.handlers[port] == nil,
-        string.format("I/O port 0x%02X is already mapped", port))
+    local existing = self.handlers[port]
+    if existing ~= nil then
+        -- Several SMS devices share a port but use opposite bus directions:
+        -- VDP reads $7E/$7F while the PSG accepts writes at both addresses.
+        assert(handler.read == nil or existing.read == nil,
+            string.format("I/O port 0x%02X already has a read handler", port))
+        assert(handler.write == nil or existing.write == nil,
+            string.format("I/O port 0x%02X already has a write handler", port))
+
+        if handler.read ~= nil then
+            existing.read = handler.read
+        end
+        if handler.write ~= nil then
+            existing.write = handler.write
+        end
+        return true
+    end
 
     self.handlers[port] = handler
     return true

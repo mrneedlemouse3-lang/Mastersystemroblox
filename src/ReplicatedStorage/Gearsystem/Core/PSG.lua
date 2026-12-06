@@ -179,10 +179,14 @@ end
 function PSG:mapToIOBus(ioBus)
     assert(type(ioBus) == "table" and type(ioBus.mapPort) == "function",
         "PSG requires an I/O port bus with mapPort(port, handler)")
-    ioBus:mapPort(0x7F, {
+    local psgWriteHandler = {
         write = function(_, _address, _lowPort, value)
             self:write(value)
         end,
+    }
+    ioBus:mapPort(0x7E, psgWriteHandler)
+    ioBus:mapPort(0x7F, {
+        write = psgWriteHandler.write,
     })
     return true
 end

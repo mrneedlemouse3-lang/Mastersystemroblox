@@ -372,3 +372,20 @@ Fontes consultadas:
 - [SMS Power — Codemasters Header](https://www.smspower.org/Development/CodemastersHeader): formato alternativo e checksum próprio para cartuchos Codemasters.
 
 A implementação cobre somente as faixas $C/$E/$F/$0 e retorna not_checked para os demais códigos, regiões e offsets. Códigos $D e $2 são sinalizados como problemáticos em BIOSes conhecidas. Para o tamanho $E (64 KiB), a faixa documentada alcança $1FFFF; se o dump não contém esses bytes, o resultado é incomplete, nunca um falso mismatch. O BIOS pode aceitar um tamanho declarado menor que o dump real; portanto, o parser mantém ambos os valores e não trunca a ROM. Mesmo nos casos verified, isto confirma apenas o checksum dessa rotina/faixa, não a autenticidade, mapper real ou compatibilidade total do jogo.
+
+
+## Contador horizontal SMS e pino TH
+
+O mapa de I/O compartilha os endereços $7E e $7F por direção: leituras retornam V-counter e H-counter, respectivamente; gravações em ambos chegam ao SN76489. O barramento permite que um dispositivo registre o callback de leitura e outro o de escrita no mesmo endereço, mas continua rejeitando dois proprietários para a mesma direção.
+
+O H-counter apresentado no modo H32 tem 171 contagens por linha de 342 dots. A representação de oito bits segue E9–FF, salta para 00 e continua até 93; a documentação consultada descreve duas posições de dot por contagem e três contagens para quatro clocks do Z80. O valor é capturado quando o nível de saída de TH de qualquer porta de controle muda; a leitura em $7F conserva esse valor até uma nova transição. A implementação calcula a posição a partir do progresso T-state atual da linha e normaliza a contagem para as 171 posições no tamanho de linha NTSC/PAL atualmente modelado.
+
+A ligação Machine -> ControllerPorts -> VDP captura o valor em alterações visíveis de TH geradas pela escrita em $3F. A fase de captura ainda tem granularidade de instrução porque o executor Z80 não expõe callbacks de cada M-cycle; o estado de latch de power-on também não foi medido em hardware e retorna zero determinístico até a primeira transição TH.
+
+Referências consultadas:
+
+- [SMS Power — GG Official Docs, seção H counter/V counter](https://www.smspower.org/Development/GGOfficialDocs?num=9): leitura em $7F, PSG na direção de escrita, 171 contagens/342 dots e saltos dos valores.
+- [EmulationResources — Sega Master System VDP documentation](https://github.com/franckverrot/EmulationResources/blob/master/consoles/sms-gg/Sega%20Master%20System%20VDP%20documentation.txt): descrição de latch do H-counter em transições TH e retenção até a próxima transição; referência secundária que menciona testes num SMS 2.
+- [MAME — Sega 315-5124 VDP](https://github.com/mamedev/mame/blob/master/src/devices/video/315_5124.cpp): segmentos horizontais de linha SMS usados como conferência independente do sequenciamento E9–93.
+
+A cobertura determinística verifica as fronteiras E9/FF/00/93, retenção/substituição do latch, transições TH dos dois controles e a composição de leitura do VDP com escrita do PSG em $7E/$7F. Ela não substitui uma medição com console real nem teste de timing M-cycle no Roblox Studio.

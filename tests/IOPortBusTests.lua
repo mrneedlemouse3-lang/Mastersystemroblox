@@ -54,6 +54,37 @@ local function run()
     expectEqual(bus:write(0x017F, 0x22), true, "write-only port accepts write")
     expectEqual(writeOnly.writes, 1, "write-only handler called")
 
+    -- The SMS maps read and write functions from different devices to the
+    -- same low port: VDP counters are read while the PSG receives writes.
+    do
+        local sharedBus = IOPortBus.new()
+        local writes = {}
+        sharedBus:mapPort(0x7F, {
+            read = function()
+                return 0x93
+            end,
+        })
+        sharedBus:mapPort(0x7F, {
+            write = function(_, _, _, value)
+                table.insert(writes, value)
+            end,
+        })
+        expectEqual(sharedBus:read(0x007F), 0x93,
+            "shared port preserves VDP read handler")
+        expectEqual(sharedBus:write(0x007F, 0x90), true,
+            "shared port routes PSG write handler")
+        expectEqual(writes[1], 0x90, "shared port stores PSG write")
+
+        expectEqual(pcall(function()
+            sharedBus:mapPort(0x7F, { read = function() return 0 end })
+        end), false, "duplicate read handler still rejected")
+        expectEqual(pcall(function()
+            sharedBus:mapPort(0x7F, { write = function() end })
+        end), false, "duplicate write handler still rejected")
+        expectEqual(sharedBus:read(0x007F), 0x93,
+            "duplicate mapping rejection preserves existing handlers")
+    end
+
     local customOpenBus = IOPortBus.new(0x00)
     expectEqual(customOpenBus:read(0xFFFF), 0x00, "custom open-bus value")
     return true

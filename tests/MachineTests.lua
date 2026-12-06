@@ -219,6 +219,12 @@ local function run()
             "Z80 OUT $7F configures PSG tone divider")
         expectEqual(psgState.volumeRegisters[1], 0,
             "Z80 OUT $7F configures PSG channel volume")
+        machine.ioBus:write(0x007E, 0x9F)
+        expectEqual(machine.psg:getSnapshot().volumeRegisters[1], 15,
+            "PSG also accepts writes mirrored through $7E")
+        machine.ioBus:write(0x007F, 0x90)
+        expectEqual(machine.psg:getSnapshot().volumeRegisters[1], 0,
+            "PSG writes remain available at the H-counter port $7F")
 
         machine:setControllerButton(1, "Up", true)
         expectEqual(machine.ioBus:read(0x00DC), 0xFE,
@@ -241,6 +247,34 @@ local function run()
             "machine reset resets PSG registers")
         expectEqual(machine.ioBus:read(0x00DC), 0xFF,
             "machine reset releases controller buttons")
+    end
+
+    -- The VDP H counter is captured by either controller TH output edge and
+    -- remains readable at $7F while the PSG continues to accept writes there.
+    do
+        local machine = Machine.new(makeROM())
+        machine.vdp:advanceTStates(31)
+        expectEqual(machine.vdp:getCurrentHCounter(), 0x00,
+            "integrated VDP reaches active-display H-counter phase")
+        expectEqual(machine.controllers:writeControl(0xDD), true,
+            "P1 TH output transition is accepted")
+        local captured = machine.vdp:getSnapshot().hCounterLatched
+        expectEqual(captured, 0x00, "P1 TH edge captures the VDP counter")
+        expectEqual(machine.vdp:getSnapshot().hCounterLatchValid, true,
+            "Machine connects controller TH to VDP latch")
+        machine.vdp:advanceTStates(64)
+        expectEqual(machine.ioBus:read(0x007F), captured,
+            "CPU reads the captured value through $7F")
+        machine.ioBus:write(0x007F, 0x90)
+        expectEqual(machine.psg:getSnapshot().volumeRegisters[1], 0,
+            "same $7F address still routes writes to the PSG")
+        expectEqual(machine.ioBus:read(0x007F), captured,
+            "PSG write does not disturb the H-counter latch")
+        machine:reset()
+        expectEqual(machine.vdp:getSnapshot().hCounterLatchValid, false,
+            "Machine reset clears the VDP H-counter latch")
+        expectEqual(machine.ioBus:read(0x007F), 0x00,
+            "reset H-counter latch returns its deterministic placeholder")
     end
 
     -- Port $3E controls the cartridge window, work RAM and controller I/O

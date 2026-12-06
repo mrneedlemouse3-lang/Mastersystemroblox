@@ -100,6 +100,8 @@ function VDP:reset()
     self.lineCounter = 0
     self.hblankProcessed = false
     self.timingActive = false
+    self.hCounterLatchValue = 0
+    self.hCounterLatchValid = false
 end
 
 function VDP:_incrementAddress()
@@ -245,6 +247,11 @@ function VDP:mapToIOBus(ioBus)
             return self:readVCounter()
         end,
     })
+    ioBus:mapPort(0x7F, {
+        read = function()
+            return self:readHCounter()
+        end,
+    })
     ioBus:mapPort(DATA_PORT, {
         read = function()
             return self:readData()
@@ -311,6 +318,37 @@ function VDP:readVCounter()
         return self.scanline
     end
     return self.timing.vCounterWrapValue + self.scanline - self.timing.vCounterWrapLine
+end
+
+-- The SMS H counter presents 171 two-dot counts per 342-dot scanline.
+-- Its visible byte runs E9..FF, wraps to 00, then runs through 93.
+-- Scale against the configured line length so PAL follows the current
+-- region-specific aggregate clock until per-M-cycle timing is implemented.
+function VDP:getCurrentHCounter()
+    local count = math.floor(
+        self.tStatesIntoScanline * 171 / self.timing.tStatesPerScanline
+    )
+    count = math.min(count, 170)
+
+    if count < 23 then
+        return 0xE9 + count
+    end
+    return count - 23
+end
+
+-- Either controller TH pin transition captures the current counter. The
+-- Machine clock is still instruction-granular, so capture timing is bounded
+-- by the last completed VDP advance rather than the exact OUT M-cycle.
+function VDP:latchHCounter()
+    self.hCounterLatchValue = self:getCurrentHCounter()
+    self.hCounterLatchValid = true
+    return self.hCounterLatchValue
+end
+
+function VDP:readHCounter()
+    -- Reset/unlatched reads return a deterministic zero placeholder. Real
+    -- peripheral timing and power-on latch state still need hardware tests.
+    return self.hCounterLatchValue
 end
 
 function VDP:_processRasterCounter()
@@ -749,6 +787,9 @@ function VDP:getSnapshot()
         region = self.region,
         scanline = self.scanline,
         vCounter = self:readVCounter(),
+        hCounter = self:getCurrentHCounter(),
+        hCounterLatched = self.hCounterLatchValue,
+        hCounterLatchValid = self.hCounterLatchValid,
         tStatesIntoScanline = self.tStatesIntoScanline,
         tStatesPerScanline = self.timing.tStatesPerScanline,
         vintTStateOffset = VINT_TSTATE_OFFSET,

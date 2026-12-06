@@ -69,6 +69,49 @@ local function setSpriteTable(ports, yPositions, xAndPatterns)
 end
 
 local function run()
+    -- The SMS H counter exposes the E9..FF, 00..93 sequence at port $7F.
+    -- A TH pin transition captures the current byte until the next edge.
+    do
+        local hCounter = VDP.new()
+        expectEqual(hCounter:getCurrentHCounter(), 0xE9,
+            "H counter begins at the horizontal-sync range")
+        expectEqual(hCounter:readHCounter(), 0x00,
+            "unlatched H counter returns its deterministic reset value")
+        expectEqual(hCounter:getSnapshot().hCounterLatchValid, false,
+            "reset H counter has no captured TH edge")
+
+        hCounter:advanceTStates(30)
+        expectEqual(hCounter:getCurrentHCounter(), 0xFF,
+            "H counter reaches FF before the first wrap")
+        hCounter:advanceTStates(1)
+        expectEqual(hCounter:getCurrentHCounter(), 0x00,
+            "H counter wraps FF to 00")
+        hCounter:advanceTStates(196)
+        expectEqual(hCounter:getCurrentHCounter(), 0x93,
+            "H counter reaches 93 at the end of the line")
+        hCounter:advanceTStates(1)
+        expectEqual(hCounter:getCurrentHCounter(), 0xE9,
+            "H counter reloads E9 at the next scanline")
+
+        local ioBus = IOPortBus.new()
+        hCounter:mapToIOBus(ioBus)
+        local captured = hCounter:latchHCounter()
+        expectEqual(captured, 0xE9, "TH edge captures current H counter")
+        hCounter:advanceTStates(64)
+        expectEqual(hCounter:readHCounter(), captured,
+            "H counter remains frozen after latch")
+        expectEqual(ioBus:read(0x007F), captured,
+            "CPU reads the captured H counter at $7F")
+        hCounter:latchHCounter()
+        expectEqual(hCounter:readHCounter(), hCounter:getCurrentHCounter(),
+            "a later TH edge replaces the old H counter latch")
+
+        local palCounter = VDP.new({ region = "pal" })
+        palCounter:advanceTStates(31)
+        expectEqual(palCounter:getCurrentHCounter(), 0x00,
+            "PAL phase scales across the configured 230-T-state line")
+    end
+
     -- R7 selects the backdrop from CRAM bank two; R8 remains horizontal
     -- scroll and must not alter the selected border/backdrop color.
     do

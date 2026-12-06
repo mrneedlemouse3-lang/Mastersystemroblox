@@ -62,6 +62,46 @@ local function run()
     ports:writeControl(0xFF)
     expectEqual(ports:readPortDD(), 0xFF, "TH pins return high as inputs")
 
+    -- H-counter latch pulses are emitted only when an externally visible TH
+    -- level changes, including changes caused by direction switching.
+    do
+        local transitions = {}
+        ports:setTHTransitionCallback(function(player, wasHigh, isHigh)
+            table.insert(transitions, {
+                player = player,
+                wasHigh = wasHigh,
+                isHigh = isHigh,
+            })
+        end)
+        ports:writeControl(0xDD)
+        expectEqual(#transitions, 1, "P1 TH high-to-low creates one edge")
+        expectEqual(transitions[1].player, 1, "P1 TH edge identity")
+        expectEqual(transitions[1].wasHigh, true, "P1 TH previous high")
+        expectEqual(transitions[1].isHigh, false, "P1 TH new low")
+
+        ports:writeControl(0xDD)
+        expectEqual(#transitions, 1, "unchanged TH level creates no edge")
+        ports:writeControl(0xFD)
+        expectEqual(#transitions, 2, "P1 TH low-to-high creates another edge")
+        expectEqual(transitions[2].wasHigh, false, "P1 TH old low")
+        expectEqual(transitions[2].isHigh, true, "P1 TH new high")
+
+        ports:writeControl(0xFF)
+        expectEqual(#transitions, 2,
+            "switching high output to high input creates no TH edge")
+        ports:writeControl(0x55)
+        expectEqual(#transitions, 4,
+            "simultaneous P1 and P2 TH transitions are both reported")
+        expectEqual(transitions[3].player, 1, "simultaneous P1 edge order")
+        expectEqual(transitions[4].player, 2, "simultaneous P2 edge order")
+
+        expectEqual(ports:setTHTransitionCallback(nil), true,
+            "TH transition callback can be removed")
+        ports:writeControl(0xFF)
+        expectEqual(#transitions, 4,
+            "removed callback receives no further TH edges")
+    end
+
     -- Official SMS mirror ranges are supported by the bus mapping.
     do
         local ioBus = IOPortBus.new()
