@@ -144,7 +144,8 @@ local function newFixture(options)
         getServerTimeNow = function()
             return now
         end,
-        maxInstructionsPerHeartbeat = 37,
+        maxInstructionsPerHeartbeat = options.maxInstructionsPerHeartbeat or 37,
+        replayInstructionsPerSecond = options.replayInstructionsPerSecond or 2220,
         refreshIntervalSeconds = options.refreshIntervalSeconds or 2,
         onError = options.onError,
     })
@@ -285,6 +286,28 @@ local function run()
     refresh.heartbeat:Fire(1 / 60)
     expectEqual(refresh.runner.starts, 1,
         "runner starts after the extended replay catches up")
+
+    local scaled = newFixture({
+        maxInstructionsPerHeartbeat = 1000,
+        replayInstructionsPerSecond = 6000,
+    })
+    expectEqual(scaled.runtime:start(), true, "scaled-budget fixture starts")
+    scaled.fireUpdate("session_started")
+    scaled.runScheduled()
+    scaled.heartbeat:Fire(1 / 30)
+    expectEqual(scaled.replayer.advanceBudget, 200,
+        "replay budget scales with actual Heartbeat delta time")
+
+    local capped = newFixture({
+        maxInstructionsPerHeartbeat = 100,
+        replayInstructionsPerSecond = 9000,
+    })
+    expectEqual(capped.runtime:start(), true, "capped-budget fixture starts")
+    capped.fireUpdate("session_started")
+    capped.runScheduled()
+    capped.heartbeat:Fire(1 / 30)
+    expectEqual(capped.replayer.advanceBudget, 100,
+        "replay budget never exceeds its per-Heartbeat cap")
 
     return true
 end

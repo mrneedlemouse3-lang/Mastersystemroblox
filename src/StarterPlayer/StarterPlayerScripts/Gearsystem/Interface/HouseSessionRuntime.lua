@@ -55,12 +55,17 @@ function HouseSessionRuntime.new(options)
     assert(type(options.getServerTimeNow) == "function",
         "A shared server-time callback is required")
 
-    local maxInstructionsPerHeartbeat = options.maxInstructionsPerHeartbeat or 1500
+    local maxInstructionsPerHeartbeat = options.maxInstructionsPerHeartbeat or 10000
     assert(type(maxInstructionsPerHeartbeat) == "number"
         and maxInstructionsPerHeartbeat % 1 == 0
         and maxInstructionsPerHeartbeat > 0
         and maxInstructionsPerHeartbeat < math.huge,
         "maxInstructionsPerHeartbeat must be a positive integer")
+
+    local replayInstructionsPerSecond = options.replayInstructionsPerSecond or 480000
+    assert(isFiniteNonNegative(replayInstructionsPerSecond)
+        and replayInstructionsPerSecond > 0,
+        "replayInstructionsPerSecond must be positive")
 
     local refreshIntervalSeconds = options.refreshIntervalSeconds or 2
     assert(isFiniteNonNegative(refreshIntervalSeconds)
@@ -78,6 +83,7 @@ function HouseSessionRuntime.new(options)
     self.spawn = options.spawn
     self.getServerTimeNow = options.getServerTimeNow
     self.maxInstructionsPerHeartbeat = maxInstructionsPerHeartbeat
+    self.replayInstructionsPerSecond = replayInstructionsPerSecond
     self.refreshIntervalSeconds = refreshIntervalSeconds
     self.onError = options.onError
     self.previousSessionUpdateCallback = nil
@@ -246,15 +252,26 @@ function HouseSessionRuntime:_finishReplay()
     return self:_resumeLiveSession()
 end
 
-function HouseSessionRuntime:_onHeartbeat()
+function HouseSessionRuntime:_onHeartbeat(deltaTime)
     if self.destroyed or self.phase ~= "replaying" then
         return
     end
+    if not isFiniteNonNegative(deltaTime) then
+        self:_fail("invalid_heartbeat_delta")
+        return
+    end
 
+    local requestedBudget = math.floor(
+        deltaTime * self.replayInstructionsPerSecond
+    )
+    local instructionBudget = math.min(
+        self.maxInstructionsPerHeartbeat,
+        math.max(1, requestedBudget)
+    )
     local advanceOK, advanced, done = pcall(
         self.replayer.advance,
         self.replayer,
-        self.maxInstructionsPerHeartbeat
+        instructionBudget
     )
     if not advanceOK or advanced ~= true then
         self:_fail(advanceOK and (done or "replay_advance_failed")
@@ -299,8 +316,8 @@ function HouseSessionRuntime:start()
     local connected, connection = pcall(
         self.heartbeatSignal.Connect,
         self.heartbeatSignal,
-        function()
-            self:_onHeartbeat()
+        function(deltaTime)
+            self:_onHeartbeat(deltaTime)
         end
     )
     if not connected or connection == nil then

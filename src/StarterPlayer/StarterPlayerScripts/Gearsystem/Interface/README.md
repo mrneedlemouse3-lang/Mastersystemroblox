@@ -199,11 +199,12 @@ HouseSessionRuntime conecta SessionInputClientBridge, EmulationRunner e SessionI
         getServerTimeNow = function()
             return workspace:GetServerTimeNow()
         end,
-        maxInstructionsPerHeartbeat = 1500,
+        replayInstructionsPerSecond = 480000,
+        maxInstructionsPerHeartbeat = 10000,
         refreshIntervalSeconds = 2,
     })
     assert(runtime:start())
 
-No primeiro SessionUpdate, o runtime interrompe o runner, suspende a aplicação de updates ao router/sender e solicita GetReplaySnapshot em uma tarefa assíncrona. A Machine é reconstruída desde o primeiro checkpoint e avançada em lotes limitados no Heartbeat. Se a reconstrução consumir tempo suficiente, uma consulta subsequente estende o prefixo já reproduzido sem resetar a Machine. Somente após alcançar o snapshot mais recente o bridge drena os updates pendentes e o runner volta a executar. Uma timeline truncada, inválida ou não autorizada deixa o runner parado; o runtime não inicia uma máquina vazia para um espectador tardio.
+No primeiro SessionUpdate, o runtime interrompe o runner, suspende a aplicação de updates ao router/sender e solicita GetReplaySnapshot em uma tarefa assíncrona. A Machine é reconstruída desde o primeiro checkpoint e avançada em lotes limitados no Heartbeat. O orçamento base é proporcional ao deltaTime do Heartbeat (replayInstructionsPerSecond) e limitado por maxInstructionsPerHeartbeat, evitando usar sempre o mesmo número de instruções em taxas de atualização diferentes. Se a reconstrução consumir tempo suficiente, uma consulta subsequente estende o prefixo já reproduzido sem resetar a Machine. Somente após alcançar o snapshot mais recente o bridge drena os updates pendentes e o runner volta a executar. Uma timeline truncada, inválida ou não autorizada deixa o runner parado; o runtime não inicia uma máquina vazia para um espectador tardio.
 
 O módulo trata session_ended, desconecta Heartbeat e bridge em stop(), invalida requisições assíncronas antigas e expõe fase/contadores em getSnapshot(). stop() não destrói a Machine, superfície ou bridge; o chamador mantém ownership dos componentes injetados. O callback getServerTimeNow deve usar o relógio compartilhado Workspace:GetServerTimeNow no cliente. A reconstrução ainda executa instruções inteiras, não savestates nem M-cycles; o orçamento de instruções e o refresh de 2 s são parâmetros de desempenho/latência, não garantias de sincronização exata. O runtime não cria casas, TVs/telões, remotes, catálogo de jogos nem carregador de ROM. Testes automatizados usam doubles; execução real deve ser validada no Roblox Studio.
