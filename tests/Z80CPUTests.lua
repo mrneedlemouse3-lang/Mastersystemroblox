@@ -1281,6 +1281,34 @@ local function run()
         expectEqual(registers:get16("SP"), 0x1234, "LD SP,IY result")
     end
 
+    -- Absolute IX/IY pair loads/stores, ADD IX/IY,rr, and indirect jumps.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xDD, [1] = 0x21, [2] = 0x00, [3] = 0x10, -- LD IX,$1000
+            [4] = 0xDD, [5] = 0x22, [6] = 0x00, [7] = 0x40, -- LD ($4000),IX
+            [8] = 0xFD, [9] = 0x2A, [10] = 0x00, [11] = 0x40, -- LD IY,($4000)
+            [12] = 0xDD, [13] = 0x39, -- ADD IX,SP
+            [14] = 0xFD, [15] = 0x29, -- ADD IY,IY
+            [16] = 0xDD, [17] = 0xE9, -- JP (IX)
+        }, { SP = 0x0100 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 14, "LD IX,nn before absolute store")
+        expectEqual(cpu:step(), 20, "LD (nn),IX T-states")
+        expectEqual(memory[0x4000], 0x00, "LD (nn),IX low byte")
+        expectEqual(memory[0x4001], 0x10, "LD (nn),IX high byte")
+        expectEqual(registers:get16("WZ"), 0x4001, "LD (nn),IX WZ")
+        expectEqual(cpu:step(), 20, "LD IY,(nn) T-states")
+        expectEqual(registers:get16("IY"), 0x1000, "LD IY,(nn) result")
+        expectEqual(registers:get16("WZ"), 0x4001, "LD IY,(nn) WZ")
+        expectEqual(cpu:step(), 15, "ADD IX,SP T-states")
+        expectEqual(registers:get16("IX"), 0x1100, "ADD IX,SP result")
+        expectEqual(cpu:step(), 15, "ADD IY,IY T-states")
+        expectEqual(registers:get16("IY"), 0x2000, "ADD IY,IY result")
+        expectEqual(cpu:step(), 8, "JP (IX) T-states")
+        expectEqual(registers:get16("PC"), 0x1100, "JP (IX) target")
+        expectEqual(registers:get16("WZ"), 0x1100, "JP (IX) WZ")
+    end
+
     -- DDCB/FDCB use a signed displacement before the final opcode byte.
     -- The final opcode is not an M1 fetch, so R increments twice, not three.
     do
