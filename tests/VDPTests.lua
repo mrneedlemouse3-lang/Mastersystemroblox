@@ -853,6 +853,44 @@ local function run()
             "status read acknowledges line IRQ")
     end
 
+    -- R10 values $C0-$FF disable raster interrupts on the standard
+    -- 192-line mode; underflow on scanline 192 is intentionally suppressed.
+    do
+        for _, value in ipairs({ 0xC0, 0xD5, 0xFF }) do
+            local vdp = VDP.new()
+            local ports = IOPortBus.new()
+            vdp:mapToIOBus(ports)
+            writeRegister(ports, 0, 0x14)
+            writeRegister(ports, 10, value)
+
+            expectEqual(vdp:advanceTStates(262 * 228), 262,
+                "complete NTSC frame with disabled R10 value")
+            expectEqual(vdp:isInterruptLineAsserted(), false,
+                string.format("R10 $%02X does not generate raster IRQ", value))
+            expectEqual(vdp:getSnapshot().lineInterruptPending, false,
+                "disabled R10 leaves no raster pending flag")
+        end
+    end
+
+    -- R10=$BF underflows on the last active scanline; the next line is
+    -- counted but is not allowed to generate a raster interrupt.
+    do
+        local vdp = VDP.new()
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+        writeRegister(ports, 0, 0x14)
+        writeRegister(ports, 10, 0xBF)
+
+        expectEqual(vdp:advanceTStates(191 * 228), 191,
+            "advance before final active line")
+        expectEqual(vdp:isInterruptLineAsserted(), false,
+            "R10 BF not pending before last active line ends")
+        expectEqual(vdp:advanceTStates(228), 1,
+            "complete final active line")
+        expectEqual(vdp:isInterruptLineAsserted(), true,
+            "R10 BF asserts raster IRQ on final active line")
+    end
+
     -- R10 is sampled when the internal counter reloads, not on each write.
     do
         local vdp = VDP.new()
