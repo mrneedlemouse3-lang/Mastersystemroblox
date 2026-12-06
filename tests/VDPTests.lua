@@ -757,6 +757,156 @@ local function run()
         expectEqual(vdp:isInterruptLineAsserted(), false, "status read deasserts frame interrupt")
     end
 
+    -- NTSC timing uses 228 Z80 T-states per scanline and 262 lines.
+    -- The V counter wraps from $DA to $D5 on the documented scanline.
+    do
+        local vdp = VDP.new({ region = "ntsc" })
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+
+        expectEqual(vdp:getTStatesPerScanline(), 228, "NTSC T-states per scanline")
+        expectEqual(vdp:getScanlinesPerFrame(), 262, "NTSC scanlines per frame")
+        expectEqual(ports:read(0x007E), 0x00, "NTSC V counter at frame start")
+        expectEqual(vdp:advanceTStates(227), 0, "partial scanline does not advance")
+        expectEqual(vdp:getScanline(), 0, "partial scanline index")
+        expectEqual(vdp:getSnapshot().tStatesIntoScanline, 227,
+            "partial scanline T-state position")
+        expectEqual(vdp:advanceTStates(1), 1, "one T-state completes scanline")
+        expectEqual(vdp:getScanline(), 1, "NTSC scanline advances")
+        expectEqual(ports:read(0x007E), 0x01, "V counter increments")
+
+        expectEqual(vdp:advanceTStates(218 * 228), 218,
+            "advance to NTSC V-counter wrap")
+        expectEqual(vdp:getScanline(), 219, "NTSC wrap scanline index")
+        expectEqual(ports:read(0x007E), 0xD5, "NTSC V counter wraps to $D5")
+
+        expectEqual(vdp:advanceTStates(43 * 228), 43,
+            "advance through remainder of NTSC frame")
+        expectEqual(vdp:getScanline(), 0, "NTSC frame wraps to line zero")
+        expectEqual(vdp:getSnapshot().frameCount, 1, "NTSC frame count increments")
+    end
+
+    -- PAL timing uses 230 T-states per scanline and 313 lines; its V counter
+    -- wraps from $F2 to $BA at the documented line boundary.
+    do
+        local vdp = VDP.new({ region = "pal" })
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+
+        expectEqual(vdp:getTStatesPerScanline(), 230, "PAL T-states per scanline")
+        expectEqual(vdp:getScanlinesPerFrame(), 313, "PAL scanlines per frame")
+        expectEqual(vdp:advanceTStates(242 * 230), 242, "advance to PAL line 242")
+        expectEqual(ports:read(0x007E), 0xF2, "PAL V counter upper range")
+        expectEqual(vdp:advanceTStates(230), 1, "advance across PAL V-counter wrap")
+        expectEqual(vdp:getScanline(), 243, "PAL wrap scanline index")
+        expectEqual(ports:read(0x007E), 0xBA, "PAL V counter wraps to $BA")
+        expectEqual(vdp:advanceTStates(70 * 230), 70, "finish PAL frame")
+        expectEqual(vdp:getScanline(), 0, "PAL frame returns to line zero")
+        expectEqual(vdp:getSnapshot().frameCount, 1, "PAL frame count increments")
+    end
+
+    -- VBlank becomes pending after 192 active scanlines. R1.IE0 gates the
+    -- Z80 INT line, while reading the status acknowledges the pending flag.
+    do
+        local vdp = VDP.new()
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+        writeRegister(ports, 1, 0x20) -- VBlank interrupt enable.
+
+        expectEqual(vdp:advanceTStates(191 * 228), 191,
+            "advance through 191 visible scanlines")
+        expectEqual(vdp:isFrameInterruptPending(), false,
+            "VBlank is not pending before line 192")
+        expectEqual(vdp:advanceTStates(228), 1,
+            "complete final visible scanline")
+        expectEqual(vdp:getScanline(), 192, "VBlank begins at line 192")
+        expectEqual(vdp:isFrameInterruptPending(), true, "VBlank pending is latched")
+        expectEqual(vdp:isInterruptLineAsserted(), true, "R1.IE0 asserts frame IRQ")
+        expectEqual(ports:read(0x00BF), 0x80, "VBlank status bit")
+        expectEqual(vdp:isFrameInterruptPending(), false,
+            "status read acknowledges VBlank")
+        expectEqual(vdp:isInterruptLineAsserted(), false,
+            "status read deasserts frame IRQ")
+    end
+
+    -- R10 underflows after value+1 visible scanlines. R0.IE1 gates the raster
+    -- IRQ line, and the pending request is cleared by reading the status port.
+    do
+        local vdp = VDP.new()
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+        writeRegister(ports, 0, 0x14) -- Mode 4 + line interrupt enable.
+        writeRegister(ports, 10, 0x01)
+
+        expectEqual(vdp:advanceTStates(228), 1, "first line after R10 reload")
+        expectEqual(vdp:getSnapshot().lineCounter, 0, "R10 counter decrements")
+        expectEqual(vdp:isInterruptLineAsserted(), false,
+            "line IRQ not pending before counter underflow")
+        expectEqual(vdp:advanceTStates(228), 1, "second line underflows R10")
+        expectEqual(vdp:getSnapshot().lineInterruptPending, true,
+            "line interrupt pending flag is set")
+        expectEqual(vdp:isInterruptLineAsserted(), true,
+            "R0.IE1 asserts raster IRQ")
+        expectEqual(ports:read(0x00BF), 0,
+            "line IRQ is not reported as VBlank in status bit 7")
+        expectEqual(vdp:isInterruptLineAsserted(), false,
+            "status read acknowledges line IRQ")
+    end
+
+    -- R10 is sampled when the internal counter reloads, not on each write.
+    do
+        local vdp = VDP.new()
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+        writeRegister(ports, 0, 0x14)
+        writeRegister(ports, 10, 1)
+        vdp:advanceTStates(228) -- Current counter reaches zero.
+        writeRegister(ports, 10, 2)
+        vdp:advanceTStates(228) -- Underflow reloads with the new R10 value.
+        expectEqual(vdp:isInterruptLineAsserted(), true,
+            "current R10 write takes effect on counter reload")
+        ports:read(0x00BF)
+        vdp:advanceTStates(2 * 228)
+        expectEqual(vdp:isInterruptLineAsserted(), false,
+            "reloaded R10=2 counts two further scanlines")
+        vdp:advanceTStates(228)
+        expectEqual(vdp:isInterruptLineAsserted(), true,
+            "R10=2 interrupts after three scanlines")
+    end
+
+    -- Raster IRQ synchronization reaches the CPU and clears on status read.
+    do
+        local vdp = VDP.new()
+        local ports = IOPortBus.new()
+        vdp:mapToIOBus(ports)
+        local memoryBus = {}
+        function memoryBus:read(_)
+            return 0x00
+        end
+        function memoryBus:write(_, _)
+            return true
+        end
+        local cpu = Z80CPU.new(memoryBus, {
+            IFF1 = true,
+            IFF2 = true,
+            interruptMode = 1,
+        }, ports)
+
+        writeRegister(ports, 0, 0x14)
+        writeRegister(ports, 10, 0)
+        expectEqual(vdp:advanceTStates(228 * 2, cpu), 2,
+            "advance through two raster interrupt lines")
+        expectEqual(cpu:isINTLineAsserted(), true,
+            "VDP line IRQ reaches Z80 INT input")
+        expectEqual(cpu:step(), 13, "Z80 accepts raster INT")
+        expectEqual(cpu:getRegisters():get16("PC"), 0x0038,
+            "raster INT vectors using IM 1")
+        ports:read(0x00BF)
+        vdp:syncCPUInterrupt(cpu)
+        expectEqual(cpu:isINTLineAsserted(), false,
+            "status read deasserts Z80 raster INT")
+    end
+
     -- VDP VBlank pending plus R1.IE0 drives the CPU's level-sensitive
     -- INT line; reading status deasserts it before a later interrupt window.
     do
