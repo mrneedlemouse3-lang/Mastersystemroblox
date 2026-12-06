@@ -1,4 +1,4 @@
-name: Luau syntax
+name: Luau syntax and Core tests
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
     paths:
       - "src/**/*.lua"
       - "tests/**/*.lua"
+      - "tests/run_luau_cli_tests.py"
       - ".github/workflows/luau-syntax.yml"
   pull_request:
     branches:
@@ -14,6 +15,7 @@ on:
     paths:
       - "src/**/*.lua"
       - "tests/**/*.lua"
+      - "tests/run_luau_cli_tests.py"
       - ".github/workflows/luau-syntax.yml"
   workflow_dispatch:
 
@@ -21,8 +23,8 @@ permissions:
   contents: read
 
 jobs:
-  compile:
-    name: Compile Luau source and tests
+  validate:
+    name: Compile and run deterministic Core tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -31,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out pinned Luau compiler
+      - name: Check out pinned Luau compiler and runtime
         uses: actions/checkout@v4
         with:
           repository: luau-lang/luau
@@ -39,10 +41,10 @@ jobs:
           path: .tools/luau-src
           persist-credentials: false
 
-      - name: Build luau-compile
+      - name: Build luau-compile and luau
         run: |
           cmake -S .tools/luau-src -B .tools/luau-build -DCMAKE_BUILD_TYPE=Release
-          cmake --build .tools/luau-build --target Luau.Compile.CLI --parallel 2
+          cmake --build .tools/luau-build --target Luau.Compile.CLI Luau.Repl.CLI --parallel 2
 
       - name: Compile every source and test script
         shell: bash
@@ -64,3 +66,7 @@ jobs:
             echo "Compiling $file"
             "$compiler" "$file" >/dev/null
           done
+
+      - name: Run deterministic Core suites in Luau CLI
+        run: |
+          python3 tests/run_luau_cli_tests.py .tools/luau-build/luau

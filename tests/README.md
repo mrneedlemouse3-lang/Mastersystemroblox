@@ -19,7 +19,15 @@ Com o projeto sincronizado pelo Rojo e aberto no Roblox Studio, execute no Comma
     assert(tests.run())
     print("Gearsystem Core tests passed")
 
-O executor chama MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryControlTests, ControllerPortsTests, PSGTests, VDPTests, MachineTests, Z80ALUTests, Z80RegistersTests e Z80CPUTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
+O executor chama CartridgeHeaderTests, MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryControlTests, ControllerPortsTests, PSGTests, VDPTests, MachineTests, Z80ALUTests, Z80RegistersTests e Z80CPUTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
+
+## Como executar no Luau CLI
+
+Com o interpretador Luau construído a partir da mesma release fixada pela CI:
+
+    python3 tests/run_luau_cli_tests.py .tools/luau-build/luau
+
+O script copia src/ e tests/ para uma pasta temporária, traduz somente as expressões de importação de ModuleScripts Roblox para caminhos relativos aceitos pelo Luau CLI e executa as mesmas funções run() das 13 suítes determinísticas. A árvore original do projeto não é modificada. O harness não simula serviços ou APIs da Engine Roblox; ele valida a lógica determinística do Core fora do Studio.
 
 ## Cobertura atual
 
@@ -39,9 +47,10 @@ O executor chama MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryC
 
 ## Critério de aprovação
 
-Os módulos retornam uma tabela com a função run e usam assert para falhar na primeira divergência. Um teste só deve ser marcado como aprovado depois de ser executado em Luau CLI ou Roblox Studio. Até lá, os arquivos são testes escritos e revisados estaticamente, não resultados de execução.
+Os módulos retornam uma tabela com a função run e usam assert para falhar na primeira divergência. Uma suíte só deve ser marcada como aprovada depois que sua função run() terminar sem erro. CI de sintaxe não é, por si só, aprovação funcional.
 
 O renderizador VDP produz fundo e sprites Mode 4 no modelo lógico de 192 linhas. Há relógio NTSC/PAL e flags VINT/HINT em offsets arredondados dentro da linha, mas o HCounter e os wait states reais ainda não são ciclo-a-ciclo; a CPU amostra a linha INT em fronteiras de instrução. Modos de altura estendida também estão pendentes. O executor Z80 mede T-states agregados por instrução; ele ainda não valida os sinais de barramento em cada M-cycle nem wait states. A compatibilidade com jogos reais exige testes adicionais de CPU, cartucho, VDP, áudio e temporização.
-## Verificação automatizada de sintaxe
 
-O workflow `.github/workflows/luau-syntax.yml` compila a release Luau CLI `0.749` e executa `luau-compile` em todos os arquivos `.lua`/`.luau` dentro de `src/` e `tests/`, em pushes para esta branch e em pull requests direcionados a ela. Esse controle detecta erros sintáticos; não executa as funções `run()` das suítes. Os testes ainda dependem dos serviços e da hierarquia Roblox (`game`, `script`, `ReplicatedStorage`/`ServerStorage`) e precisam ser executados em um harness compatível ou Roblox Studio antes de serem considerados aprovados.
+## Verificação automatizada
+
+O workflow .github/workflows/luau-syntax.yml compila todos os arquivos Luau do projeto com luau-compile 0.749 e executa as 13 suítes com o interpretador Luau da mesma release, usando o harness descrito acima. Isso é um teste funcional do código determinístico do Core no runtime Luau, mas não é um teste de integração da Engine Roblox: apresentação, serviços, rede, EditableImage e áudio real ainda precisam de validação no Roblox Studio.
