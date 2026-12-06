@@ -5,6 +5,7 @@ local testModules = {
     "MemoryTests",
     "SegaMapperTests",
     "BusTests",
+    "IOPortBusTests",
     "Z80ALUTests",
     "Z80RegistersTests",
     "Z80CPUTests",
