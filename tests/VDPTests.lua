@@ -69,6 +69,20 @@ local function setSpriteTable(ports, yPositions, xAndPatterns)
 end
 
 local function run()
+    -- R7 selects the backdrop from CRAM bank two; R8 remains horizontal
+    -- scroll and must not alter the selected border/backdrop color.
+    do
+        local vdp, ports = setupMode4()
+        expectEqual(vdp:getBackdropPaletteIndex(), 19,
+            "R7 selects backdrop color in second palette")
+        writeRegister(ports, 8, 0x0F)
+        expectEqual(vdp:getBackdropPaletteIndex(), 19,
+            "R8 horizontal scroll does not change backdrop")
+        writeRegister(ports, 7, 0x05)
+        expectEqual(vdp:getBackdropPaletteIndex(), 21,
+            "changing R7 changes backdrop palette index")
+    end
+
     -- Mode 4 decodes four bitplanes into 4-bit pixel palette indices.
     do
         local vdp, ports = setupMode4()
