@@ -70,3 +70,16 @@ A camada Luau agora inclui `IOPortBus.lua`, separada do barramento de memória. 
 O executor Z80 foi conectado a esse contrato por um terceiro argumento opcional em `Z80CPU.new(memoryBus, initialState, ioBus)`. Foram adicionadas `IN A,(n)`, `OUT (n),A`, `IN r,(C)`, a forma sem registrador `IN (C)`, `OUT (C),r`, `OUT (C),0` e as instruções `IM 0/1/2`. Os ciclos agregados implementados são 11 T-states para IN/OUT imediatos, 12 para IN/OUT (C) e 8 para IM. Para IN r,(C), as flags S/Z/PV/X/Y derivam do byte lido, H/N são limpas e C é preservada; IN A,(n) não altera flags.
 
 O mapa documentado de portas $3E, $3F, $7E, $7F, $BE, $BF, $DC e $DD foi acrescentado à arquitetura como referência para drivers futuros. Nenhum handler concreto de VDP, PSG, memory control ou gamepad está conectado ainda. A implementação do I/O bus e as novas verificações de CPU permanecem testes escritos/revisados, não executados em runtime Luau nesta sessão.
+
+
+## Referências de hardware VDP consultadas
+
+- [SMS Power! — SMS Official Docs](https://www.smspower.org/Development/SMSOfficialDocs): arquitetura do VDP SMS, 16 KiB VRAM, 32-byte CRAM, onze registradores e portas $BE/$BF.
+- [SMS Power! — Control Port](https://www.smspower.org/Development/ControlPort): protocolo de dois bytes, código/modo, endereço, read-ahead buffer, atualização do buffer em escrita, status flags e cancelamento da latch.
+- [SMS Power! — VDP Registers](https://www.smspower.org/Development/VDPRegisters): mapa dos registradores Mode 4, bases das tabelas, bits de controle, scroll e características dos modelos SMS1/SMS2.
+
+## VDP Luau — primeira fatia implementada
+
+`VDP.lua` é uma implementação independente em Luau da interface CPU/VDP. Inclui 16 KiB de VRAM, 32 bytes de CRAM com dados limitados a seis bits, R0-R10, endereço e código de acesso, porta de dados com read-ahead buffer e porta de controle/status. A latch de comando é limpa por status read e data access; a primeira escrita de controle atualiza imediatamente o endereço baixo. Os modos de comando seguem a documentação SMS: VRAM read, VRAM write, register write e CRAM write. Escritas à porta de dados em qualquer modo não-CRAM gravam VRAM e atualizam o read buffer, de acordo com a descrição SMS Power Control Port.
+
+O VDP pode mapear as portas $BE/$BF em `IOPortBus`. O flag de frame pending e o bit R1.IE0 são expostos por `isInterruptLineAsserted`, mas scanline timing, criação automática do VBlank, interrupção horizontal, wait states de acesso e renderização ainda não estão implementados. `VDPTests.lua` cobre os contratos de memória/portas e o caminho de escrita originado pela CPU. Os testes foram escritos e revisados estaticamente; não foram executados em runtime nesta sessão.
