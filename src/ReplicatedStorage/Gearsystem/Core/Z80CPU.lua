@@ -6,7 +6,7 @@
     and the memory bus. Each step executes one complete instruction and
     returns its aggregate documented T-state count.
 
-    Not implemented here: CB/ED/DD/FD prefixes, 16-bit ADC/SBC, DAA,
+    Not implemented here: CB/ED/DD/FD prefixes, 16-bit ADC/SBC,
     block instructions, I/O instructions, interrupt acknowledge/vectoring,
     memory wait states, per-machine-cycle bus callbacks or Q-latch behavior.
     Unsupported opcodes fail loudly instead of silently acting as NOP.
@@ -499,6 +499,42 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         end
         flags = setFlag(flags, FLAG.X, hasFlag(value, FLAG.X))
         flags = setFlag(flags, FLAG.Y, hasFlag(value, FLAG.Y))
+        registers:set8("F", flags)
+        return 4
+    end
+
+
+    -- DAA uses the current A and N/H/C flags, then replaces A and F.
+    if opcode == 0x27 then
+        local result, flags = Z80ALU.decimalAdjust(
+            registers:get8("A"),
+            registers:get8("F")
+        )
+        registers:set8("A", result)
+        registers:set8("F", flags)
+        return 4
+    end
+
+    -- Accumulator-only rotates (their S/Z/PV behavior differs from CB rotates).
+    if opcode == 0x07 or opcode == 0x0F
+        or opcode == 0x17 or opcode == 0x1F then
+        local operation
+        if opcode == 0x07 then
+            operation = "RLCA"
+        elseif opcode == 0x0F then
+            operation = "RRCA"
+        elseif opcode == 0x17 then
+            operation = "RLA"
+        else
+            operation = "RRA"
+        end
+
+        local result, flags = Z80ALU.rotateAccumulator(
+            registers:get8("A"),
+            registers:get8("F"),
+            operation
+        )
+        registers:set8("A", result)
         registers:set8("F", flags)
         return 4
     end
