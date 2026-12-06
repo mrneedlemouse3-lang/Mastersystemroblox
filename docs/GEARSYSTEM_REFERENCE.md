@@ -227,7 +227,7 @@ Referências técnicas consultadas:
 
 ### Prefixo ED implementado
 
-A cobertura parcial de ED inclui ADC/SBC HL,rr; LD (nn),rr e LD rr,(nn); aliases de NEG; RETN/RETI; LD I,A, LD R,A, LD A,I e LD A,R; RRD/RLD; IN/OUT (C); IM 0/1/2; e as famílias de bloco LDI/LDD/LDIR/LDDR, CPI/CPD/CPIR/CPDR, INI/IND/INIR/INDR e OUTI/OUTD/OTIR/OTDR. Outros opcodes ED continuam falhando explicitamente em vez de serem tratados como NOP, exceto aliases de NOP identificados pelo conjunto documentado no código.
+A tabela de ED decodifica os 256 valores secundários para o perfil NMOS: ADC/SBC HL,rr; LD (nn),rr e LD rr,(nn); aliases de NEG; RETN/RETI; LD I,A, LD R,A, LD A,I e LD A,R; RRD/RLD; IN/OUT (C); IM 0/1/2 e seus aliases; e as famílias de bloco LDI/LDD/LDIR/LDDR, CPI/CPD/CPIR/CPDR, INI/IND/INIR/INDR e OUTI/OUTD/OTIR/OTDR. Códigos ED reservados que não correspondem a essas instruções são NOPs de dois bytes (8 T-states), em vez de dispararem erro.
 
 As operações de transferência decrementam BC e movem HL/DE na direção indicada. As formas repetidas voltam ao prefixo ED enquanto BC não chega a zero, custando 21 T por repetição e 16 T na última iteração. LDI/LDD não atualizam WZ; cada iteração repetida de LDIR/LDDR atualiza WZ para PC+1, e a iteração final deixa o latch inalterado. Comparações CPI/CPD decrementam BC e ajustam HL; CPIR/CPDR repetem quando BC ainda não é zero e a comparação não encontrou igualdade, atualizando WZ para PC+1 durante a repetição e aplicando a regra CPI/CPD na iteração final. Nas instruções de entrada em bloco, INI/IND amostram a porta usando o BC antes de decrementar B; o decremento ocorre depois que o byte foi lido. Nas instruções de saída, OUTI/OUTD leem primeiro (HL), decrementam B e só então usam o novo B no byte alto do endereço de porta, mantendo C nos oito bits baixos. Portanto, a primeira INI/IND usa o BC original, enquanto a primeira OUTI/OUTD usa o BC com B decrementado; nas repetições, cada iteração aplica a mesma ordem.
 
@@ -238,6 +238,18 @@ Os registros MEMPTR/WZ têm regras específicas: INI/IND deixam WZ em BC origina
 `Z80ALUTests.lua` percorre os 256 valores e ambos os estados de carry para cada operação de rotate/shift CB, todos os bits BIT e helpers RES/SET. `Z80CPUTests.lua` percorre os 256 opcodes CB e verifica valores, flags, PC, R e ciclos; também inclui varredura de DDCB/FDCB e casos para ADC/SBC HL, cargas de pares, NEG, RETN/RETI, I/R, RRD/RLD, LDIR/LDD/LDDR, CPIR/CPDR, INI/INIR/IND/INDR e OUTI/OUTD/OTIR/OTDR. Os casos de I/O em bloco distinguem o BC original nas entradas do B já decrementado nas saídas. Os testes são escritos, mas ainda não executados num runtime Luau/Roblox Studio nesta sessão.
 
 Os prefixos DD/FD possuem apenas a primeira fatia IX/IY documentada na seção seguinte; opcodes ED restantes e operações M-cycle ainda são lacunas críticas para compatibilidade com jogos reais. A presença de todos os códigos CB no decoder não significa validação integral de timing, MEMPTR ou comportamento de todos os clones Z80.
+
+
+### Mapa ED completo no perfil NMOS
+
+O manual oficial documenta as instruções ED publicadas, mas há duplicatas e faixas reservadas não documentadas. A referência The Undocumented Z80 Documented enumera os aliases (NEG, RETN, IM0/1/2, IN (C), OUT (C),0 e NOP) e especifica que os bytes não listados não alteram o estado além de consumirem o prefixo e o opcode, como dois NOPs. O código agora implementa os aliases IM1 em ED56/ED76 e IM2 em ED5E/ED7E, além dos quatro aliases IM0. Qualquer byte ED restante que não seja uma instrução já decodificada retorna oito T-states, avançando PC/R como dois M1 fetches.
+
+Fontes:
+- [The Undocumented Z80 Documented — seção 3.4, ED Prefix](https://www.z80.info/zip/z80-documented.pdf#page=12): duplicatas de instruções ED e regra de NOP de dois bytes para encodings não listados.
+- [ZOT — ED-Prefixed Decoding](https://github.com/antirez/ZOT/blob/main/z80-specs/z80_reference.md): resumo da seleção IM 0/1/2 e da regra "all other ED opcodes: NOP".
+
+Z80CPUTests.lua verifica os aliases IM0/IM1/IM2 e percorre as faixas reservadas 00–3F, 80–9F, A4–A7, AC–AF, B4–B7, BC–BF e C0–FF. Há também um smoke-sweep de todos os 256 bytes ED para detectar caminhos não decodificados. O teste é estático nesta sessão; ainda não foi executado em Luau/Roblox Studio.
+
 ## CPU Z80 — indexação DD/FD (IX/IY)
 
 Referências de hardware consultadas:
@@ -261,7 +273,7 @@ Os deslocamentos são inteiros de 8 bits com sinal, e o byte de deslocamento pre
 
 ### Cobertura de teste e limites
 
-`Z80CPUTests.lua` adiciona casos para LD IX/IY,nn, INC/DEC de pares e bytes altos/baixos, ADD IX/IY,rr, cargas absolutas, deslocamentos positivos e negativos, LD indexado com imediato, operações ALU/memória, regras H/L quando `(IX+d)` participa, PUSH/POP, EX (SP),IX, LD SP,IY, DDCB/FDCB, cópia opcional para registrador, prefixos repetidos e DD ignorado antes de ED/opcodes base. Também percorre os 256 bytes finais de DDCB e os 256 de FDCB para verificar decode, flags, PC, R, WZ, resultados em memória/registrador e ciclos agregados. O teste de falha explícita foi transferido para um opcode ED de fato não implementado, já que DD/FD deixou de ser totalmente ausente.
+`Z80CPUTests.lua` adiciona casos para LD IX/IY,nn, INC/DEC de pares e bytes altos/baixos, ADD IX/IY,rr, cargas absolutas, deslocamentos positivos e negativos, LD indexado com imediato, operações ALU/memória, regras H/L quando `(IX+d)` participa, PUSH/POP, EX (SP),IX, LD SP,IY, DDCB/FDCB, cópia opcional para registrador, prefixos repetidos e DD ignorado antes de ED/opcodes base. Também percorre os 256 bytes finais de DDCB e os 256 de FDCB para verificar decode, flags, PC, R, WZ, resultados em memória/registrador e ciclos agregados. A suíte também percorre os 256 bytes secundários ED, confirmando que instruções, aliases e NOPs reservados chegam a um caminho de execução definido.
 
 Esta ainda não é uma implementação completa dos prefixos DD/FD. Algumas instruções e aliases, detalhes de MEMPTR/WZ, flags e diferenças de silício ainda exigem diagnóstico. Os códigos DDCB/FDCB com cópia adicional de registrador e o comportamento IXH/IXL devem ser comparados com o perfil NMOS pretendido; não se deve generalizar automaticamente para todos os clones Z80. Os tempos codificados para as instruções indexadas são somas agregadas de T-states, não fases de barramento em M-cycle.
 
