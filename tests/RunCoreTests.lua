@@ -18,6 +18,7 @@ local testModules = {
     "WorldSessionServiceTests",
     "FrameSurfaceTests",
     "EmulationRunnerTests",
+    "SessionInputRouterTests",
     "Z80CPUTests",
 }
 

@@ -36,3 +36,11 @@ SessionService.new recebe Players, os sete RemoteEvents (StartSession, JoinPlaye
 - ao sair P1 com P2 presente, P2 é promovido sem reiniciar a sessão nem perder o estado atual dos botões;
 - o servidor valida propriedade da sessão e comandos de entrada.
 
+
+## Adaptador de entrada no cliente
+
+SessionInputRouter.lua fica em StarterPlayerScripts/Gearsystem/Interface. Ele consome o formato de SessionUpdate.OnClientEvent(houseId, eventData, snapshot), aplica p1InputState/p2InputState e eventos eventData.input às portas locais de controle. O adaptador deve ser conectado antes de chamar WatchHouse ou StartSession.
+
+O servidor continua sendo a fonte de verdade: clientes enviam pedidos SubmitInput com inputEpoch e sequência; SessionService valida o jogador, a vaga e a proximidade da casa e retransmite apenas eventos aceitos. Cada cliente aplica esses eventos à sua própria Machine; áudio e vídeo não passam pelo servidor.
+
+Esse encaminhamento de botões não é, por si só, sincronização de emulação. O projeto ainda precisa coordenar o início de cada máquina, resolver ROMs de forma licenciada para cada cliente e definir como sincronizar/reconstruir o estado de espectadores que entram depois do início.

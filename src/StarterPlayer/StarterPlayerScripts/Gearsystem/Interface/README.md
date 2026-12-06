@@ -45,3 +45,24 @@ Um frame é apresentado apenas quando o contador do VDP muda. As amostras PCM s�
 Chame stop() para pausar, start() para retomar, e destroy() ao encerrar. Por padrão o runner não destrói a superfície; use ownsSurface = true somente quando ele for o proprietário exclusivo dela.
 
 PreRender é um evento client-side e deve ser conectado por um LocalScript ou por um ModuleScript exigido por um LocalScript. RenderStepped é mantido apenas como fallback. O agendador é síncrono e executa Machine:runFor() durante PreRender; o custo em CPU, o frame pacing e a experiência em dispositivos móveis precisam de profiling no Roblox Studio antes de qualquer declaração de desempenho de produção. Referências oficiais: https://create.roblox.com/docs/reference/engine/classes/RunService e https://create.roblox.com/docs/reference/engine/classes/EditableImage.
+
+## SessionInputRouter.lua
+
+SessionInputRouter traduz o contrato de SessionService.SessionUpdate para chamadas Machine:setControllerButton(). Ele recebe os snapshots do servidor e aplica os estados P1/P2 ao emulador local, incluindo entrada inicial, entrada de P2, promoção de P2 para P1 e encerramento da sessão.
+
+    local inputRouter = SessionInputRouter.new({
+        machine = machine,
+        houseId = houseId,
+    })
+
+    sessionRemotes.SessionUpdate.OnClientEvent:Connect(function(
+        updatedHouseId,
+        eventData,
+        snapshot
+    )
+        inputRouter:applyUpdate(updatedHouseId, eventData, snapshot)
+    end)
+
+Inscreva o listener antes de solicitar WatchHouse/StartSession para não perder o primeiro snapshot. O adaptador verifica casa, sessão, slot, inputEpoch e sequência monotônica por jogador; uma promoção preserva a sequência associada à mesma geração de entrada, embora a porta física mude de P2 para P1. Eventos de sessão encerrada liberam todos os botões. A chamada SubmitInput continua sendo responsabilidade do controlador de UI/input local; o router só consome a retransmissão validada pelo servidor.
+
+O módulo não carrega ROMs, não cria uma Machine e não sincroniza o instante de início, o ciclo de CPU ou o estado interno do console entre espectadores tardios. Para multiplayer determinístico completo ainda são necessários um bootstrap client/server, início de emulação coordenado, distribuição licenciada da ROM e um protocolo de sincronização/replay ou savestate. A suíte usa uma Machine simulada, não RemoteEvents reais.
