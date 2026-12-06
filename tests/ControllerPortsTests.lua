@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Core = ReplicatedStorage:WaitForChild("Gearsystem"):WaitForChild("Core")
 local ControllerPorts = require(Core:WaitForChild("ControllerPorts"))
 local IOPortBus = require(Core:WaitForChild("IOPortBus"))
+local MemoryControl = require(Core:WaitForChild("MemoryControl"))
 
 local function expectEqual(actual, expected, label)
     assert(actual == expected, string.format(
@@ -68,6 +69,26 @@ local function run()
         expectEqual(mappedPorts:readPortDD(), 0x3E, "$3F odd-port mirror write")
         expectEqual(ioBus:write(0x0002, 0xFF), false,
             "even port outside the $3F mirror is unmapped")
+    end
+
+    -- Port $3E bit 2 disables controller-chip reads and ignores $3F writes.
+    do
+        local memoryControl = MemoryControl.new(0xAB)
+        local gatedPorts = ControllerPorts.new(memoryControl)
+        local ioBus = IOPortBus.new()
+        gatedPorts:mapToIOBus(ioBus)
+        gatedPorts:setButton(1, "Up", true)
+        expectEqual(ioBus:read(0xDC), 0xFE,
+            "controller responds while memory-control I/O bit is enabled")
+        memoryControl:write(0xAF)
+        expectEqual(ioBus:read(0xDC), 0xFF,
+            "disabled controller chip returns inactive lines")
+        ioBus:write(0x3F, 0x55)
+        expectEqual(gatedPorts:getSnapshot().controlRegister, 0xFF,
+            "disabled controller chip ignores control writes")
+        memoryControl:write(0xAB)
+        expectEqual(ioBus:read(0xDC), 0xFE,
+            "re-enabling controller chip restores held input")
     end
 
     -- Reset returns control lines to input and releases all buttons.
