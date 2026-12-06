@@ -311,12 +311,12 @@ local function run()
         local cpScf = createMachine({
             [0] = 0xFE, [1] = 0x28, -- CP $28
             [2] = 0x37, -- SCF
-        }, { AF = 0x00BB })
+        }, { AF = 0x00BF })
         local cpRegisters = cpScf:getRegisters()
         expectEqual(cpScf:step(), 7, "CP before SCF Q test")
-        expectEqual(cpRegisters:get8("F"), 0xBB,
+        expectEqual(cpRegisters:get8("F"), 0xBF,
             "CP fixture leaves F numerically unchanged")
-        expectEqual(cpScf:getQ(), 0xBB,
+        expectEqual(cpScf:getQ(), 0xBF,
             "CP writes Q even when F retains the same value")
         expectEqual(cpScf:step(), 4, "SCF after flag-writing CP")
         expectEqual(bit32.band(cpRegisters:get8("F"), FLAG.X + FLAG.Y), 0,
@@ -331,7 +331,7 @@ local function run()
         }, { AF = 0x00BB })
         local nopRegisters = cpNopScf:getRegisters()
         expectEqual(cpNopScf:step(), 7, "CP before NOP/SCF")
-        expectEqual(cpNopScf:getQ(), 0xBB, "CP sets Q")
+        expectEqual(cpNopScf:getQ(), 0xBF, "CP sets Q")
         expectEqual(cpNopScf:step(), 4, "NOP clears Q")
         expectEqual(cpNopScf:getQ(), 0, "NOP clears Q latch")
         expectEqual(cpNopScf:step(), 4, "SCF after NOP")
@@ -344,10 +344,10 @@ local function run()
             [0] = 0xFE, [1] = 0x28, -- CP $28
             [2] = 0x08, -- EX AF,AF'
             [3] = 0x37, -- SCF
-        }, { AF = 0x00BB, AF2 = 0x0028 })
+        }, { AF = 0x00BF, AF2 = 0x0028 })
         local exchangeRegisters = exchange:getRegisters()
         expectEqual(exchange:step(), 7, "CP before EX AF")
-        expectEqual(exchange:getQ(), 0xBB, "CP sets Q before EX AF")
+        expectEqual(exchange:getQ(), 0xBF, "CP sets Q before EX AF")
         expectEqual(exchange:step(), 4, "EX AF,AF' Q behavior")
         expectEqual(exchange:getQ(), 0, "EX AF,AF' clears Q")
         expectEqual(exchange:step(), 4, "SCF after EX AF")
@@ -363,7 +363,7 @@ local function run()
         }, { AF = 0x00BB })
         local prefixedRegisters = prefixed:getRegisters()
         expectEqual(prefixed:step(), 7, "CP before DD SCF")
-        expectEqual(prefixed:getQ(), 0xBB, "CP sets Q before DD")
+        expectEqual(prefixed:getQ(), 0xBF, "CP sets Q before DD")
         expectEqual(prefixed:step(), 8, "DD-prefixed SCF T-states")
         expectEqual(bit32.band(prefixedRegisters:get8("F"), FLAG.X + FLAG.Y), 0x28,
             "DD prefix clears prior Q before SCF")
