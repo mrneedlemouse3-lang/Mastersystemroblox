@@ -1547,12 +1547,12 @@ local function run()
     -- Conditional JP/CALL load MEMPTR with nn even when the condition fails.
     do
         local cpu = createMachine({
-            [0] = 0xCA, [1] = 0x34, [2] = 0x12, -- JP Z,$1234
+            [0] = 0xC2, [1] = 0x34, [2] = 0x12, -- JP NZ,$1234
             [3] = 0xC4, [4] = 0x78, [5] = 0x56, -- CALL NZ,$5678
         }, { AF = 0x0040, SP = 0xD000, WZ = 0xAAAA })
         local registers = cpu:getRegisters()
-        expectEqual(cpu:step(), 10, "JP Z,nn not-taken T-states")
-        expectEqual(registers:get16("PC"), 3, "JP Z,nn not taken")
+        expectEqual(cpu:step(), 10, "JP NZ,nn not-taken T-states")
+        expectEqual(registers:get16("PC"), 3, "JP NZ,nn not taken")
         expectEqual(registers:get16("WZ"), 0x1234,
             "JP cc,nn updates MEMPTR when not taken")
 
