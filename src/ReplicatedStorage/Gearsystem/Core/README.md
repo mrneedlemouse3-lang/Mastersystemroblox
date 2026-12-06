@@ -40,7 +40,7 @@ Cada step executa uma instrução completa e retorna o total agregado de T-state
 
 O executor não é um Z80 completo nem ciclo-a-ciclo. Ainda faltam a maior parte dos grupos CB/ED/DD/FD, operações de 16 bits ADC/SBC, rotações e deslocamentos prefixados, instruções de bloco, callbacks de cada M-cycle, wait states, comportamento Q e validação adicional de flags/ciclos. A fatia ED atual implementa apenas IN/OUT (C) e IM 0/1/2. O executor também aceita pedidos externos de INT/NMI, implementa prioridade NMI, retorno de HALT e atraso de EI.
 
-Os opcodes não implementados geram erro explícito. HALT permanece ativo até receber uma NMI ou uma INT habilitada por IFF1. O chamador do núcleo deve solicitar interrupções por requestNMI() e requestInterrupt(dataBusByte); a temporização e a geração do sinal pelo VDP ainda precisam ser integradas.
+Os opcodes não implementados geram erro explícito. HALT permanece ativo até receber uma NMI ou uma INT habilitada por IFF1. O chamador pode solicitar interrupções latched por requestNMI()/requestInterrupt(dataBusByte) ou fornecer uma linha INT de nível por setInterruptLine(). O VDP expõe syncCPUInterrupt(cpu) para sincronizar seu estado de frame/IE0 com a linha INT; a fonte de temporização do VBlank ainda precisa ser implementada.
 
 ## VDP: interface CPU e memória
 
@@ -49,13 +49,13 @@ A primeira fatia do VDP implementa VRAM de 16 KiB, CRAM de 32 bytes (cada entrad
 - Porta $BE: acesso de dados. Leituras devolvem o buffer e preparam o próximo byte de VRAM; escritas em modos diferentes de CRAM escrevem VRAM e atualizam o buffer; modo CRAM grava nos 32 bytes de CRAM.
 - Porta $BF: duas escritas consecutivas configuram endereço/operação ou escrevem R0-R10. A primeira escrita atualiza o byte baixo do endereço e arma a sequência; leitura do status ou acesso à porta de dados cancela a sequência incompleta.
 - Status: bit 7 indica interrupção de frame pendente, bit 6 overflow de sprites e bit 5 colisão. Ler o status limpa esses flags e reinicia a sequência de controle.
-- A linha de interrupção de frame depende do pending flag e do bit IE0 de R1. O produtor real do VBlank ainda será o temporizador de scanlines do VDP.
+- A linha de interrupção de frame depende do pending flag e do bit IE0 de R1. O produtor real do VBlank ainda será o temporizador de scanlines do VDP. syncCPUInterrupt(cpu) transmite o estado da linha para a CPU; deve ser chamado pelo scheduler após mudanças do VDP e antes da próxima oportunidade de atendimento de INT.
 
 O módulo pode ser ligado ao IOPortBus por `mapToIOBus`. Renderização Mode 4, sprites, scroll, linha/VBlank timing, espera de acesso durante vídeo ativo e geração automática de interrupções ainda não existem.
 
 ## Testes
 
-VDPTests cobre VRAM, CRAM, comandos, buffer de leitura, wrap de endereço, escrita de registradores, status, habilitação da interrupção e um caminho integrado de OUT do Z80 até VRAM. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
+VDPTests cobre VRAM, CRAM, comandos, buffer de leitura, wrap de endereço, escrita de registradores, status, habilitação da interrupção, sincronização da linha INT e um caminho integrado de OUT do Z80 até VRAM. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
 
 ## Componentes planejados
 
