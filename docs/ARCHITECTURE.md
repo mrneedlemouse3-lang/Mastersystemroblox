@@ -45,8 +45,8 @@ O fundo Mode 4 padrão de 256×192 decodifica tiles 8×8 de quatro planos de bit
 Sprites Mode 4:
 - SAT base é selecionada por R5; tabela Y de 64 entradas, terminador $D0 e pares X/padrão em SAT+$80.
 - Até oito sprites intersectando uma linha são renderizados; o nono ativa overflow. `renderSpriteLine` devolve os pixels e metadata da avaliação, e o primeiro índice recusado fica no snapshot.
-- R1 seleciona sprites de 8×8 ou 8×16 e magnificação 1×/2×; R0 bit3 desloca sprites oito pixels para a esquerda; R6 seleciona a metade VRAM dos padrões.
-- Sprites usam a segunda paleta e cor zero transparente. Entradas anteriores da SAT têm prioridade visual. Sobreposição de pixels opacos ativa collision.
+- R1 seleciona sprites de 8×8 ou 8×16 e magnificação 1×/2×; R0 bit3 desloca sprites oito pixels para a esquerda e bit5 mascara a primeira coluna; R6 seleciona a metade VRAM dos padrões. O VDP aceita perfil `sms1` (somente os quatro primeiros sprites por linha são ampliados horizontalmente) ou `sms2` (todos os oito), com SMS2 como padrão.
+- Sprites usam a segunda paleta e cor zero transparente. Entradas anteriores da SAT têm prioridade visual. Sobreposição de pixels opacos ativa collision. A avaliação/overflow ocorre mesmo com o display desabilitado, mas a geração de colisão e a emissão de pixels não.
 - `renderFrame()` compõe os sprites sobre o fundo, respeitando a prioridade dos tiles de fundo e deixando cor zero transparente.
 
 O VDP expõe status de frame pending, sprite overflow e sprite collision. A linha de frame INT é gerada quando o flag está pendente e R1.IE0 está habilitado. `syncCPUInterrupt(cpu)` atualiza a linha INT sensível a nível do Z80; o chamador precisa sincronizar o VDP antes da próxima oportunidade de atendimento da CPU.
