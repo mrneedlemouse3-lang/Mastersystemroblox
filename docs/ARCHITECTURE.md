@@ -38,11 +38,13 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 
 ## VDP: interface CPU implementada
 
-`VDP.lua` fornece a primeira camada de hardware gráfico, sem ainda desenhar pixels. Mantém 16 KiB de VRAM dedicada, 32 bytes de CRAM, onze registradores e o endereço/código de acesso do VDP. A CPU acessa o dispositivo pelo `IOPortBus` nas portas $BE (dados) e $BF (controle/status).
+`VDP.lua` fornece a primeira camada de hardware gráfico e um renderizador inicial do fundo Mode 4 para a resolução padrão de 256×192. Mantém 16 KiB de VRAM dedicada, 32 bytes de CRAM, onze registradores e o endereço/código de acesso do VDP. A CPU acessa o dispositivo pelo `IOPortBus` nas portas $BE (dados) e $BF (controle/status).
 
 O comando de controle é composto por dois bytes. O modo 00 prepara uma leitura de VRAM com prefetch e incremento do endereço; o modo 01 seleciona escrita de VRAM; o modo 10 escreve um dos registradores R0-R10 e também forma o endereço interno; o modo 11 seleciona escrita de CRAM. O acesso de dados limpa a sequência pendente de controle. Leituras da porta de dados usam o read-ahead buffer; escritas de dados atualizam VRAM e o buffer, exceto quando o modo CRAM está selecionado.
 
-O status expõe frame/VBlank pending, sprite overflow e sprite collision; leitura limpa os flags. A linha de interrupção de frame é afirmada quando o pending flag está setado e R1.IE0 está habilitado. `syncCPUInterrupt(cpu)` transmite esse estado para a entrada INT sensível a nível do Z80 (barramento de dados padrão $FF/RST $38 em IM 0). O chamador deve sincronizar após mudanças do VDP antes da próxima oportunidade de atendimento da CPU. A geração automática de VBlank/scanline, o contador de linha, IRQ por linha, acesso com wait states e renderizador Mode 4 ainda estão pendentes.
+O renderizador decodifica tiles 8×8 em quatro planos de bits, busca atributos little-endian na name table (tile index, H/V flip, seleção de paleta e prioridade) e produz índices de paleta e prioridade por pixel. R2 seleciona a base da name table; R8/R9 fornecem scroll; R0 controla máscara da coluna esquerda e locks de scroll. `beginFrame()` captura R9, e `renderBackgroundFrame()` o chama automaticamente. A saída é uma matriz de 192×256 índices de CRAM, sem dependência de Roblox ou de Color3; `getPaletteRGB` expande uma entrada de CRAM para três canais de 8 bits.
+
+O status expõe frame/VBlank pending, sprite overflow e sprite collision; leitura limpa os flags. A linha de interrupção de frame é afirmada quando o pending flag está setado e R1.IE0 está habilitado. `syncCPUInterrupt(cpu)` transmite esse estado para a entrada INT sensível a nível do Z80 (barramento de dados padrão $FF/RST $38 em IM 0). O chamador deve sincronizar após mudanças do VDP antes da próxima oportunidade de atendimento da CPU. A geração automática de VBlank/scanline, o contador de linha, IRQ por linha, acesso com wait states, sprites e composição de camadas ainda estão pendentes. Os modos de 224/240 linhas também não estão implementados.
 
 ## Mapa inicial de portas I/O do Master System
 
@@ -81,7 +83,7 @@ A estrutura do estado do processador, as máscaras de flags e as tabelas de cicl
 
 ## Limitações explícitas
 
-Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, drivers concretos para PSG/controles, BIOS, renderizador e temporização do VDP, áudio e regras específicas de placas ainda não estão implementados. O VDP já possui memória, registradores e acesso por portas, sem gerar pixels ou interrupções automaticamente. A CPU oferece uma API de pedido de INT/NMI, mas o VDP ainda não gera interrupções; a integração dos dispositivos e dos sinais de vídeo permanece pendente. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
+Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, drivers concretos para PSG/controles, BIOS, renderizador e temporização do VDP, áudio e regras específicas de placas ainda não estão implementados. O VDP já possui memória, registradores, acesso por portas e renderização de fundo Mode 4 de 256×192, mas não renderiza sprites nem gera temporização/interrupções automaticamente. A CPU oferece uma API de pedido de INT/NMI, mas o VDP ainda não gera interrupções; a integração dos dispositivos e dos sinais de vídeo permanece pendente. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
 
 ## Regras de engenharia
 
