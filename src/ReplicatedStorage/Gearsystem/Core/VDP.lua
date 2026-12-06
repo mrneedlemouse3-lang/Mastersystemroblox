@@ -5,9 +5,9 @@
     16 KiB VRAM, 32-byte CRAM, registers 0-10, the two-byte control latch,
     VRAM read-ahead, command modes and status/interrupt flags.
 
-    Mode 4 background rendering is provided for the standard 192-line mode.
-    Sprite composition, scanline timing and automatic frame interrupt
-    generation remain separate hardware stages.
+    Mode 4 background and sprite rendering are provided for the standard
+    192-line mode. Scanline timing and automatic frame interrupt generation
+    remain separate hardware stages.
 ]]
 local VDP = {}
 VDP.__index = VDP
@@ -271,8 +271,7 @@ end
 
 -- Renders one 256-pixel background scanline for the standard 192-line Mode 4.
 -- Returns palette indices (0-31) and a per-pixel background-priority mask.
--- Sprite composition is a separate future stage; color zero remains transparent
--- to sprites even when the tile's priority bit is set.
+-- Color zero remains transparent to sprites even when the tile's priority bit is set.
 function VDP:renderBackgroundLine(scanline)
     assertIntegerInRange(scanline, 0, SCREEN_HEIGHT - 1, "Mode 4 scanline")
     assert(self:isMode4Enabled(), "Mode 4 rendering requires VDP register 0 bit 2")
