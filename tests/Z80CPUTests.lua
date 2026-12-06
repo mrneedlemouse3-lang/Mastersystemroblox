@@ -387,6 +387,19 @@ local function run()
             "FD prefix clears prior Q before CCF")
     end
 
+    -- CPU reset must clear Q even after the previous instruction wrote F.
+    do
+        local cpu = createMachine({
+            [0] = 0xFE, [1] = 0x28, -- CP $28
+        }, { AF = 0x00BB })
+        expectEqual(cpu:step(), 7, "CP before CPU reset Q test")
+        expectEqual(cpu:getQ(), 0xBB, "CP establishes nonzero Q")
+        cpu:reset()
+        expectEqual(cpu:getQ(), 0, "CPU reset clears Q latch")
+        expectEqual(cpu:getRegisters():getFlagWriteCount(), 0,
+            "CPU reset also resets the explicit F-write counter")
+    end
+
     -- CCF applies the same Q-derived undocumented X/Y flag rule as SCF.
     do
         local cpu = createMachine({
