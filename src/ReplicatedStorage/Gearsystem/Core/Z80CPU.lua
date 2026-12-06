@@ -957,9 +957,12 @@ function Z80CPU:_executeIndex(indexName, prefixAddress)
         if destination == 6 then
             local address = indexedAddress()
             local oldValue = self.bus:read(address)
-            local result, flags = increment
-                and Z80ALU.increment8(oldValue, registers:get8("F"))
-                or Z80ALU.decrement8(oldValue, registers:get8("F"))
+            local result, flags
+            if increment then
+                result, flags = Z80ALU.increment8(oldValue, registers:get8("F"))
+            else
+                result, flags = Z80ALU.decrement8(oldValue, registers:get8("F"))
+            end
             self.bus:write(address, result)
             registers:set8("F", flags)
             return 23
