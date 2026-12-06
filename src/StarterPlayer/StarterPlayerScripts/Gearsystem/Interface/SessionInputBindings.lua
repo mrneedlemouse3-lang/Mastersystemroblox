@@ -136,6 +136,15 @@ function SessionInputBindings:_syncButton(button)
         return false, "not_an_active_player"
     end
     if senderState.inputState[button] == desiredPressed then
+        if not desiredPressed then
+            self.ownedButtons[button] = false
+        end
+        return true
+    end
+
+    if not desiredPressed and not self.ownedButtons[button] then
+        -- This adapter never created the held state, so it must not release
+        -- a button that belongs to another local input source.
         return true
     end
 

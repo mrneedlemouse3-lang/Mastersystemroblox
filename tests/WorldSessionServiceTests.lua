@@ -203,6 +203,12 @@ local function run()
         "outsider receives owner rejection")
 
     remotes.StartSession:fireServer(owner, "house-one", "duo")
+    local nonMemberReplay, nonMemberReason =
+        remotes.GetReplaySnapshot:invokeServer(player2, "house-one")
+    expectEqual(nonMemberReplay, false,
+        "an accessible visitor without a session role cannot read history")
+    expectEqual(nonMemberReason, "not_session_member",
+        "replay requires an active player or spectator role")
     local snapshot = service.sessionManager:getSnapshot("house-one")
     expectEqual(snapshot.p1UserId, owner.UserId,
         "authenticated Player becomes P1")
@@ -225,20 +231,30 @@ local function run()
     remotes.WatchHouse:fireServer(spectator, "house-one")
     expectEqual(service.sessionManager:getRole("house-one", spectator.UserId),
         "spectator", "watch request records spectator role")
-    local replayAllowed, replay = service:getReplaySnapshot(spectator, "house-one")
+    local replayAllowed, replay = remotes.GetReplaySnapshot:invokeServer(
+        spectator, "house-one"
+    )
     expectEqual(replayAllowed, true,
         "authorized spectator can retrieve replay history")
     expectEqual(replay.historyComplete, true,
         "new spectator receives complete retained history")
     expectEqual(replay.snapshot.sessionId, snapshot.sessionId,
         "replay response is bound to the active session")
-    local remoteReplayAllowed, remoteReplay = remotes.GetReplaySnapshot:invokeServer(
-        spectator, "house-one"
-    )
-    expectEqual(remoteReplayAllowed, true,
-        "authorized member can invoke the replay RemoteFunction")
-    expectEqual(remoteReplay.snapshot.sessionId, snapshot.sessionId,
-        "RemoteFunction returns the authorized session history")
+    local remoteReplayAllowed, remoteReplayReason =
+        remotes.GetReplaySnapshot:invokeServer(spectator, "house-one")
+    expectEqual(remoteReplayAllowed, false,
+        "repeated replay queries are throttled")
+    expectEqual(remoteReplayReason, "replay_request_rate_limited",
+        "two-second replay cooldown rejection is explicit")
+    local previousServerNow = serverNow
+    serverNow = 0
+    local regressedReplay, regressedReason =
+        remotes.GetReplaySnapshot:invokeServer(spectator, "house-one")
+    expectEqual(regressedReplay, false,
+        "replay requests are rejected when the server clock regresses")
+    expectEqual(regressedReason, "server_clock_regressed",
+        "clock regression has a distinct rejection reason")
+    serverNow = previousServerNow
     local remoteReplayDenied, remoteReplayReason =
         remotes.GetReplaySnapshot:invokeServer(outsider, "house-one")
     expectEqual(remoteReplayDenied, false,

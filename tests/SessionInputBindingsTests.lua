@@ -243,6 +243,9 @@ local function run()
     otherService:fire("HouseOne_Up", "Begin", { KeyCode = "W" })
     expectEqual(#otherSender.calls, 0,
         "existing held state is not resent or claimed by this adapter")
+    otherService:fire("HouseOne_Up", "End", { KeyCode = "W" })
+    expectEqual(otherSender.inputState.Up, true,
+        "releasing an unowned binding preserves another source's held button")
     expectEqual(otherBindings:destroy(), true,
         "second binding source destroys")
     expectEqual(otherSender.inputState.Up, true,
