@@ -112,3 +112,10 @@ Referências de hardware consultadas:
 O modelo de sprites em `VDP.lua` avalia 64 entradas SAT, interrompe na entrada terminadora $D0 e seleciona até oito sprites intersectando a linha. R5 seleciona a SAT, R6 seleciona a metade da VRAM dos padrões, R1 define 8×8/8×16 e zoom e R0 controla shift. Pixels de sprite são índices de paleta 17–31; zero é transparente. A composição percorre o fundo e sobrepõe sprites, exceto onde um pixel não-zero de fundo possui a prioridade definida no tilemap. O status registra overflow e colisão. Os testes incluem SAT, limite de linha, zoom, 8×16, shift, transparência, colisão, prioridade e composição.
 
 O escopo permanece sem ciclo de hardware: seleção de sprite e composição são calculadas por linha, mas o timing real de avaliação, HBlank/VBlank, IRQ horizontal e wait states não estão implementados. Os testes de renderização/sprites foram escritos e revisados estaticamente, mas não executados em Luau/Roblox Studio nesta sessão.
+
+
+## Diferenças de revisão do VDP: sprite magnification
+
+A documentação e comentários técnicos consultados descrevem variações de hardware: em SMS1, com o bit de magnificação ligado, apenas os quatro primeiros sprites do buffer por scanline são ampliados horizontalmente, embora todos sejam ampliados verticalmente; SMS2 e Game Gear ampliam todos os oito sprites em ambas as dimensões. O construtor `VDP.new({hardwareProfile = "sms1" | "sms2"})` modela essa diferença, com SMS2 como perfil padrão. Esta escolha é explícita, não uma afirmação de que todos os modelos SMS compartilham o mesmo comportamento.
+
+O bit R0.5 mascara a saída visual da coluna esquerda também para sprites; a avaliação e o contador de overflow continuam ativos quando o display está desabilitado, enquanto colisão não é gerada com a saída desabilitada. Referências: [Bumbershoot Software — Mode 4 on the Mark III](https://bumbershootsoft.wordpress.com/2025/11/15/sega-master-system-part-2-mode-4-on-the-mark-iii/) e [SMS Power! — Sprites](https://www.smspower.org/Development/Sprites). Esses detalhes ainda precisam de validação contra ROMs de teste de hardware e VDPTest no runtime.
