@@ -333,7 +333,7 @@ local function run()
     -- BIT can receive a MEMPTR-derived high byte for the undocumented X/Y flags.
     do
         local _, flags = ALU.testBit(0x00, 0, F.C, 0x28)
-        expectEqual(flags, bit32.bor(F.C, F.H, F.Y, F.Z, F.PV),
+        expectEqual(flags, bit32.bor(F.C, F.H, F.X, F.Y, F.Z, F.PV),
             "BIT MEMPTR-derived X/Y flags")
     end
 
