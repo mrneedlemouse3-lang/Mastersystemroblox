@@ -69,7 +69,7 @@ A camada Luau agora inclui `IOPortBus.lua`, separada do barramento de memória. 
 
 O executor Z80 foi conectado a esse contrato por um terceiro argumento opcional em `Z80CPU.new(memoryBus, initialState, ioBus)`. Foram adicionadas `IN A,(n)`, `OUT (n),A`, `IN r,(C)`, a forma sem registrador `IN (C)`, `OUT (C),r`, `OUT (C),0` e as instruções `IM 0/1/2`. Os ciclos agregados implementados são 11 T-states para IN/OUT imediatos, 12 para IN/OUT (C) e 8 para IM. Para IN r,(C), as flags S/Z/PV/X/Y derivam do byte lido, H/N são limpas e C é preservada; IN A,(n) não altera flags.
 
-O mapa documentado de portas $3E, $3F, $7E, $7F, $BE, $BF, $DC e $DD foi acrescentado à arquitetura como referência para drivers futuros. Nenhum handler concreto de VDP, PSG, memory control ou gamepad está conectado ainda. A implementação do I/O bus e as novas verificações de CPU permanecem testes escritos/revisados, não executados em runtime Luau nesta sessão.
+Nota histórica: quando este snapshot inicial de referência foi escrito, o mapa de portas ainda não tinha handlers concretos. O estado atual da branch já liga VDP, PSG SN76489, MemoryControl ($3E) e joypads digitais ao I/O bus; veja as seções mais recentes deste documento. Os testes continuam escritos/revisados estaticamente, ainda sem execução num runtime Luau nesta sessão.
 
 
 ## Referências de hardware VDP consultadas
@@ -147,7 +147,7 @@ A correção recente de backdrop também foi registrada: o índice da cor de bor
 
 `Machine.lua` liga a RAM de sistema, mapper Sega padrão, barramento de memória, barramento I/O, VDP e Z80CPU numa instância. O construtor recebe ROM como vetor de bytes e opções de região NTSC/PAL, perfil SMS1/SMS2, fill de RAM, valor open-bus e estado inicial Z80. `step()` executa uma instrução Z80 inteira, avança VDP pelo mesmo número de T-states e sincroniza sua linha INT; `runFor()` repete até o orçamento de ciclos; `reset()` restaura estado dos componentes preservando o wiring I/O; `getVideoFrame()` retorna pixels como índices de paleta e máscara de prioridade.
 
-`MachineTests.lua` cobre a escrita CPU→VDP via $BE/$BF, igualdade dos clocks, reset, opções PAL/SMS1, VINT para a entrada INT do Z80 e shape do frame de vídeo. A arquitetura é funcionalmente integrada no nível de instruções, não a nível M-cycle: eventos VDP ocorridos durante uma instrução completa só são entregues à CPU após o retorno de `step()`. Não existe ainda PSG/controles, memory control, ROM file loader ou renderização via EditableImage.
+`MachineTests.lua` cobre a escrita CPU→VDP/PSG, igualdade dos clocks, reset, opções PAL/SMS1, VINT para a entrada INT do Z80, shape do frame, joypads e gating pelo registro $3E. A arquitetura é integrada no nível de instruções, não a nível M-cycle: eventos VDP/PSG durante uma instrução completa são avançados após o retorno do CPU. Não existe ainda ROM file loader nem apresentação via EditableImage/áudio Roblox.
 
 ## Referências de áudio e controles do Master System
 
