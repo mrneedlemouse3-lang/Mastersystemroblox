@@ -185,6 +185,16 @@ end
 function SessionService:_handleInput(
     player, houseId, inputEpoch, sequence, button, pressed
 )
+    -- Access can change after the player joined; revalidate proximity and
+    -- house permission for every controller update, not just at join time.
+    local house = self:_getHouse(houseId)
+    if house == nil or not self:_canAccessHouse(player, house) then
+        self:_sendResult(
+            player, "input", false, "not_allowed_to_control_from_here"
+        )
+        return
+    end
+
     local succeeded, result = self.sessionManager:submitInput(
         houseId, player.UserId, inputEpoch, sequence, button, pressed
     )

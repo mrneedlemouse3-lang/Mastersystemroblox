@@ -202,6 +202,12 @@ local function run()
     remotes.WatchHouse:fireServer(spectator, "house-one")
     expectEqual(service.sessionManager:getRole("house-one", spectator.UserId),
         "spectator", "watch request records spectator role")
+    remotes.WatchHouse:fireServer(outsider, "house-one")
+    feedback = lastDelivery(remotes.RequestResult, outsider)
+    expectEqual(feedback.arguments[2], false,
+        "visitor outside the permitted house cannot watch")
+    expectEqual(feedback.arguments[3], "not_allowed_to_watch",
+        "house access denial is returned to the requester")
 
     remotes.JoinPlayer2:fireServer(player2, "house-one")
     snapshot = service.sessionManager:getSnapshot("house-one")
@@ -209,6 +215,17 @@ local function run()
         "server assigns P2 from RemoteEvent sender")
     local p2InputEpoch = snapshot.p2InputEpoch
 
+    houses["house-one"].access[player2.UserId] = false
+    remotes.SubmitInput:fireServer(
+        player2, "house-one", p2InputEpoch, 0, "Button1", true
+    )
+    feedback = lastDelivery(remotes.RequestResult, player2)
+    expectEqual(feedback.arguments[2], false,
+        "player who leaves the permitted house cannot keep controlling")
+    expectEqual(feedback.arguments[3], "not_allowed_to_control_from_here",
+        "input is proximity-checked after the P2 join")
+
+    houses["house-one"].access[player2.UserId] = true
     remotes.SubmitInput:fireServer(
         player2, "house-one", p2InputEpoch, 0, "Button1", true
     )
