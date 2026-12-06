@@ -1,0 +1,273 @@
+-- Tests the client bridge ordering/lifecycle with fake RemoteEvents and components.
+local SessionInputClientBridge = require(game:GetService("StarterPlayer")
+    :WaitForChild("StarterPlayerScripts")
+    :WaitForChild("Gearsystem")
+    :WaitForChild("Interface")
+    :WaitForChild("SessionInputClientBridge"))
+
+local function expectEqual(actual, expected, label)
+    assert(actual == expected, string.format(
+        "%s: expected %s, got %s",
+        label, tostring(expected), tostring(actual)
+    ))
+end
+
+local function newSignal()
+    local signal = { listeners = {}, failConnect = false }
+    function signal:Connect(callback)
+        if self.failConnect then
+            error("simulated signal connection failure")
+        end
+        local connection = { callback = callback, connected = true }
+        function connection:Disconnect()
+            self.connected = false
+        end
+        table.insert(self.listeners, connection)
+        return connection
+    end
+    function signal:Fire(...)
+        for _, connection in ipairs(self.listeners) do
+            if connection.connected then
+                connection.callback(...)
+            end
+        end
+    end
+    function signal:activeCount()
+        local count = 0
+        for _, connection in ipairs(self.listeners) do
+            if connection.connected then count = count + 1 end
+        end
+        return count
+    end
+    return signal
+end
+
+local function newRemote()
+    return { OnClientEvent = newSignal() }
+end
+
+local function newSnapshot(houseId, sessionId, revision, p1UserId, p1Epoch)
+    local function newState()
+        return {
+            Up = false, Down = false, Left = false,
+            Right = false, Button1 = false, Button2 = false,
+        }
+    end
+    return {
+        houseId = houseId,
+        sessionId = sessionId,
+        revision = revision,
+        playerCount = 1,
+        p1UserId = p1UserId,
+        p2UserId = nil,
+        p1InputEpoch = p1Epoch,
+        p2InputEpoch = nil,
+        p1InputSequence = -1,
+        p2InputSequence = nil,
+        p1InputState = newState(),
+        p2InputState = newState(),
+    }
+end
+
+local function newComponents(order)
+    local sender = {
+        active = false, inputEpoch = nil, playerSlot = nil,
+        destroyed = false, updates = 0, results = 0,
+    }
+    function sender:getSnapshot()
+        return {
+            active = self.active,
+            inputEpoch = self.inputEpoch,
+            playerSlot = self.playerSlot,
+            destroyed = self.destroyed,
+        }
+    end
+    function sender:applyUpdate(houseId, eventData, snapshot)
+        table.insert(order, "sender")
+        self.updates = self.updates + 1
+        if eventData.eventType == "session_ended" then
+            self.active = false
+            self.inputEpoch = nil
+            self.playerSlot = nil
+            return true
+        end
+        self.active = snapshot.p1UserId == 101
+        self.inputEpoch = self.active and snapshot.p1InputEpoch or nil
+        self.playerSlot = self.active and 1 or nil
+        return true
+    end
+    function sender:handleRequestResult(operation, succeeded, value)
+        self.results = self.results + 1
+        self.lastResult = { operation, succeeded, value }
+        return true
+    end
+    function sender:destroy()
+        self.destroyed = true
+        table.insert(order, "sender_destroy")
+        return true
+    end
+
+    local router = { destroyed = false, updates = 0 }
+    function router:applyUpdate(houseId, eventData, snapshot)
+        table.insert(order, "router")
+        self.updates = self.updates + 1
+        return true
+    end
+    function router:destroy()
+        self.destroyed = true
+        table.insert(order, "router_destroy")
+        return true
+    end
+
+    local bindings = { destroyed = false, refreshes = 0 }
+    function bindings:refresh()
+        self.refreshes = self.refreshes + 1
+        table.insert(order, "bindings_refresh")
+        return true
+    end
+    function bindings:destroy()
+        self.destroyed = true
+        table.insert(order, "bindings_destroy")
+        return true
+    end
+    return sender, router, bindings
+end
+
+local function run()
+    local sessionRemote = newRemote()
+    local resultRemote = newRemote()
+    local leaveRemote = { sent = {} }
+    function leaveRemote:FireServer(...)
+        table.insert(self.sent, { ... })
+    end
+
+    local order = {}
+    local sender, router, bindings = newComponents(order)
+    local requestResults = {}
+    local bridge = SessionInputClientBridge.new({
+        houseId = "house-a",
+        sessionUpdateRemote = sessionRemote,
+        requestResultRemote = resultRemote,
+        leaveSessionRemote = leaveRemote,
+        sender = sender,
+        router = router,
+        bindings = bindings,
+        onRequestResult = function(operation, succeeded, value)
+            table.insert(requestResults, { operation, succeeded, value })
+            return true
+        end,
+    })
+
+    expectEqual(bridge:start(), true, "bridge starts")
+    expectEqual(bridge:start(), true, "bridge start is idempotent")
+    expectEqual(sessionRemote.OnClientEvent:activeCount(), 1,
+        "SessionUpdate listener is connected")
+    expectEqual(resultRemote.OnClientEvent:activeCount(), 1,
+        "RequestResult listener is connected")
+
+    local snapshot = newSnapshot("house-a", 8, 1, 101, 22)
+    sessionRemote.OnClientEvent:Fire("house-b", {
+        eventType = "session_started", snapshot = snapshot,
+    }, snapshot)
+    expectEqual(bridge:getSnapshot().ignoredHouseUpdates, 1,
+        "updates for other houses are ignored")
+    expectEqual(router.updates, 0,
+        "wrong-house update never reaches the router")
+
+    sessionRemote.OnClientEvent:Fire("house-a", {
+        eventType = "session_started", snapshot = snapshot,
+    }, snapshot)
+    expectEqual(order[1], "router",
+        "router applies the controller snapshot before sender reconciliation")
+    expectEqual(order[2], "sender",
+        "sender adopts the versioned session snapshot")
+    expectEqual(bindings.refreshes, 1,
+        "new active player membership refreshes held physical controls")
+    expectEqual(bridge:getSnapshot().sender.active, true,
+        "bridge reports active local player membership")
+
+    local p1InputSnapshot = newSnapshot("house-a", 8, 2, 101, 22)
+    sessionRemote.OnClientEvent:Fire("house-a", {
+        eventType = "input",
+        input = {
+            houseId = "house-a",
+            sessionId = 8,
+            revision = 2,
+            userId = 101,
+            playerSlot = 1,
+            inputEpoch = 22,
+            sequence = 0,
+            button = "Button1",
+            pressed = true,
+        },
+    }, p1InputSnapshot)
+    expectEqual(bindings.refreshes, 1,
+        "ordinary input update does not rebind held keys")
+    expectEqual(bridge:getSnapshot().processedSessionUpdates, 2,
+        "both valid house updates are counted")
+
+    resultRemote.OnClientEvent:Fire("input", false, {
+        reason = "not_allowed_to_control_from_here",
+        inputEpoch = 22,
+        sequence = 1,
+    })
+    expectEqual(sender.results, 1,
+        "input RequestResult is reconciled by SessionInputSender")
+    resultRemote.OnClientEvent:Fire("watch", true, { spectator = true })
+    expectEqual(#requestResults, 1,
+        "non-input RequestResult is forwarded to the caller")
+    expectEqual(requestResults[1][1], "watch",
+        "non-input operation name is preserved")
+
+    expectEqual(bridge:leave(), true, "bridge can request session leave")
+    expectEqual(leaveRemote.sent[1][1], "house-a",
+        "leave request sends the configured house id")
+
+    sessionRemote.OnClientEvent:Fire("house-a", {
+        eventType = "session_ended", sessionId = 8,
+    })
+    expectEqual(bridge:getSnapshot().sender.active, false,
+        "session end deactivates local sender")
+
+    expectEqual(bridge:stop(), true, "bridge stops")
+    expectEqual(sessionRemote.OnClientEvent:activeCount(), 0,
+        "stop disconnects SessionUpdate")
+    expectEqual(resultRemote.OnClientEvent:activeCount(), 0,
+        "stop disconnects RequestResult")
+    sessionRemote.OnClientEvent:Fire("house-a", {
+        eventType = "session_started", snapshot = snapshot,
+    }, snapshot)
+    expectEqual(router.updates, 3,
+        "stopped bridge ignores later updates")
+
+    local failingSession = newRemote()
+    local failingResult = newRemote()
+    failingResult.OnClientEvent.failConnect = true
+    local failOrder = {}
+    local failingSender, failingRouter, failingBindings = newComponents(failOrder)
+    local failingBridge = SessionInputClientBridge.new({
+        houseId = "house-a",
+        sessionUpdateRemote = failingSession,
+        requestResultRemote = failingResult,
+        sender = failingSender,
+        router = failingRouter,
+        bindings = failingBindings,
+    })
+    local failed, failureReason = failingBridge:start()
+    expectEqual(failed, false, "second listener failure is reported")
+    expectEqual(failureReason, "request_result_connection_failed",
+        "listener failure reason is stable")
+    expectEqual(failingSession.OnClientEvent:activeCount(), 0,
+        "first listener is disconnected after partial startup")
+    expectEqual(failingBridge:destroy(), true,
+        "failed bridge can be destroyed")
+
+    expectEqual(bridge:destroy(), true, "bridge destroys its components")
+    expectEqual(bindings.destroyed, true, "bindings are destroyed")
+    expectEqual(router.destroyed, true, "router is destroyed")
+    expectEqual(sender.destroyed, true, "sender is destroyed")
+    expectEqual(bridge:destroy(), true, "bridge destroy is idempotent")
+    return true
+end
+
+return { run = run }

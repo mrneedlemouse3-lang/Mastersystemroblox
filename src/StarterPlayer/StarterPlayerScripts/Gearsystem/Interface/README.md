@@ -114,6 +114,30 @@ Quando createTouchButtons estiver ativo, também forneça UnknownKeyCode = Enum.
 
 O módulo recebe os estados Begin/End/Cancel e o resultado Sink por injeção, permitindo testes sem Enum/Engine Roblox. A suíte usa doubles do ContextActionService e SessionInputSender; o posicionamento, aparência e comportamento efetivo dos botões móveis precisam ser validados no Studio em tela pequena e dispositivos com gamepad.
 
+## SessionInputClientBridge.lua
+
+SessionInputClientBridge conecta os dois RemoteEvents de cliente aos três adaptadores anteriores. Construa Machine, SessionInputRouter, SessionInputSender e SessionInputBindings na camada da experiência; então injete-os no bridge:
+
+    local bridge = SessionInputClientBridge.new({
+        houseId = houseId,
+        sessionUpdateRemote = sessionRemotes.SessionUpdate,
+        requestResultRemote = sessionRemotes.RequestResult,
+        leaveSessionRemote = sessionRemotes.LeaveSession,
+        sender = inputSender,
+        router = inputRouter,
+        bindings = inputBindings,
+        onRequestResult = function(operation, succeeded, value)
+            -- Atualize aqui a UI de start/watch/join/leave.
+        end,
+    })
+    assert(bridge:start())
+
+Chame start() antes de enviar StartSession, WatchHouse ou JoinPlayer2, para que o cliente não perca o snapshot inicial. O bridge filtra atualizações de outras casas, aplica SessionUpdate primeiro ao router (Machine) e depois ao sender, e encaminha RequestResult de input à reconciliação de sequências/rejeições. Resultados de outras operações são passados a onRequestResult. Ao entrar em uma vaga ou receber nova inputEpoch, chama bindings:refresh() para reconciliar teclas que continuam pressionadas; eventos comuns não reabrem controles.
+
+leave() envia LeaveSession para a casa configurada. A camada chamadora coordena o encerramento; destroy() interrompe os listeners e destrói bindings, router e sender injetados. O bridge assume ownership desses três objetos. stop() desconecta os listeners sem destruir os componentes e permite start() novamente.
+
+Esse bridge não cria Machine, não carrega ROM, não cria TVs/telões e não inicia a emulação. Também não sincroniza clock ou estado CPU/VDP/PSG para espectadores tardios; histórico de controles por timestamp é uma timeline de entradas, não um savestate. O teste usa sinais simulados e verifica a ordem/lifecycle, não RemoteEvents reais no Roblox Studio.
+
 ## StudioAudioStreamWriterAdapter.lua
 
 O adaptador implementa o contrato `writeMonoSamples(samples)` usado pelo EmulationRunner e converte cada amostra em Float32 num buffer Luau. Ele respeita `AudioStreamWriter:Space()`, envia somente a quantidade de frames disponível por `Write({buffer})` e mantém uma fila limitada quando há backpressure. Se a fila enche, descarta as amostras mais antigas para impedir latência crescente. `getSnapshot()` expõe contagens aceitas, escritas, descartadas e clipadas.

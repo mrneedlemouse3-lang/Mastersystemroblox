@@ -39,6 +39,7 @@ TEST_MODULES = (
     "SessionInputRouterTests",
     "SessionInputSenderTests",
     "SessionInputBindingsTests",
+    "SessionInputClientBridgeTests",
     "StudioAudioStreamWriterAdapterTests",
     "Z80CPUTests",
 )
