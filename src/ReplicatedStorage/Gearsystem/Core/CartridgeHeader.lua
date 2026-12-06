@@ -323,9 +323,13 @@ function CartridgeHeader.verifyChecksum(romBytes, metadata, mapperProfile)
     end
 
     local matches = checksum == metadata.checksum
+    local reason = nil
+    if not matches then
+        reason = "stored_checksum_differs_from_calculated_value"
+    end
     return {
         status = matches and "verified" or "mismatch",
-        reason = matches and nil or "stored_checksum_differs_from_calculated_value",
+        reason = reason,
         storedChecksum = metadata.checksum,
         calculatedChecksum = checksum,
         ranges = copyRanges(ranges),
