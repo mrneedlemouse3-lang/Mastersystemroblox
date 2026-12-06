@@ -112,6 +112,22 @@ local function run()
             "PAL phase scales across the configured 230-T-state line")
     end
 
+    -- Verify every one of the 171 horizontal counter positions, not only
+    -- the visible wrap points. Each two-dot count lasts at least one CPU
+    -- T-state; integer T-state sampling exposes the modeled count sequence.
+    do
+        local sweep = VDP.new()
+        local previousTState = 0
+        for count = 0, 170 do
+            local targetTState = math.ceil(count * 228 / 171)
+            sweep:advanceTStates(targetTState - previousTState)
+            local expected = count < 23 and (0xE9 + count) or (count - 23)
+            expectEqual(sweep:getCurrentHCounter(), expected,
+                string.format("complete H-counter sequence position %d", count))
+            previousTState = targetTState
+        end
+    end
+
     -- R7 selects the backdrop from CRAM bank two; R8 remains horizontal
     -- scroll and must not alter the selected border/backdrop color.
     do

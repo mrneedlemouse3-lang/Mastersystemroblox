@@ -5,8 +5,9 @@
     TH direction/output latch on $3F. Standard SMS mirrored port addresses
     are registered when connected to the I/O bus.
 
-    Light Phaser, Sports Pad, reset-button timing and TR/TH peripheral
-    protocols are deliberately outside this initial digital-pad model.
+    TH output transitions are exposed for the VDP H-counter latch. Light
+    Phaser, Sports Pad, reset-button timing, TR input and full peripheral
+    protocols remain outside this digital-pad model.
 ]]
 local ControllerPorts = {}
 ControllerPorts.__index = ControllerPorts

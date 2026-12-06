@@ -6,8 +6,9 @@
     VRAM read-ahead, command modes and status/interrupt flags.
 
     Mode 4 background/sprite rendering and an aggregate NTSC/PAL scanline
-    clock are provided. VINT/HINT are generated at rounded T-state offsets;
-    exact HCounter, wait states and M-cycle interrupt acceptance remain pending.
+    clock are provided. VINT/HINT use rounded T-state offsets; HCounter phase
+    and TH latch are modeled against this aggregate clock. Exact TH write
+    phase, wait states and M-cycle interrupt acceptance remain pending.
 ]]
 local VDP = {}
 VDP.__index = VDP
