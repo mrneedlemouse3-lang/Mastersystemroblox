@@ -145,6 +145,8 @@ local function run()
             "controller P1 input is visible through $DC mirror")
         expectEqual(machine:getSnapshot().controllers.portDC, 0xFE,
             "machine snapshot includes controller state")
+        expectEqual(machine:getSnapshot().q, 0,
+            "machine snapshot includes reset Z80 Q latch")
 
         expectEqual(machine:runFor(1000), 1000,
             "integrated PSG advances with machine T-states")
