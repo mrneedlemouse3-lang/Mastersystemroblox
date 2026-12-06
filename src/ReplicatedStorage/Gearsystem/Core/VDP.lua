@@ -194,7 +194,7 @@ function VDP:mapToIOBus(ioBus)
         read = function()
             return self:readStatus()
         end,
-        write = function(_, _, value)
+        write = function(_, _, _, value)
             self:writeControl(value)
         end,
     })
