@@ -77,6 +77,16 @@ def rewrite_test_imports(path: Path) -> None:
         flags=re.MULTILINE,
     )
     source = re.sub(
+        r'require\(\s*game:GetService\("ReplicatedStorage"\)\s*'
+        r':WaitForChild\("Gearsystem"\)\s*'
+        r':WaitForChild\("Core"\)\s*'
+        r':WaitForChild\("([A-Za-z0-9_]+)"\)\s*\)',
+        lambda match: (
+            f'require("../{CORE_RELATIVE.as_posix()}/{match.group(1)}")'
+        ),
+        source,
+    )
+    source = re.sub(
         r'require\(\s*Core:WaitForChild\("([A-Za-z0-9_]+)"\)\s*\)',
         lambda match: (
             f'require("../{CORE_RELATIVE.as_posix()}/{match.group(1)}")'
@@ -146,9 +156,9 @@ def main() -> int:
         if missing:
             raise RuntimeError("Missing test modules: " + ", ".join(missing))
 
-        runner = tests_dir / "RunCoreTestsCLI.lua"
-        make_cli_runner(runner)
-        subprocess.run([str(luau), str(runner)], cwd=staging, check=True)
+        runner_path = tests_dir / "RunCoreTestsCLI.lua"
+        make_cli_runner(runner_path)
+        subprocess.run([str(luau), str(runner_path)], cwd=staging, check=True)
 
     return 0
 
