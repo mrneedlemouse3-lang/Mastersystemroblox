@@ -31,8 +31,8 @@ TEST_MODULES = (
     "MachineTests",
     "Z80ALUTests",
     "Z80RegistersTests",
-    "Z80CPUTests",
     "WorldSessionTests",
+    "Z80CPUTests",
 )
 
 
