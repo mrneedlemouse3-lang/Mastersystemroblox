@@ -3,12 +3,15 @@
 
     Maps 16 KiB ROM banks into the Master System cartridge window.
     The first 1 KiB ($0000-$03FF) always comes from ROM bank 0.
-    Mapper registers are written at $FFFC-$FFFF. The system bus is
-    responsible for also storing those writes in mirrored system RAM.
+    Mapper registers are written at $FFFC-$FFFF.
 
-    This initial implementation covers ROM banking and stores $FFFC.
-    Cartridge RAM overlays and non-Sega mapper variants are not yet
-    implemented.
+    Optional cartridge SRAM supports the common 8/16/32 KiB capacities:
+      $FFFC bit 3: map SRAM over slot 2 ($8000-$BFFF)
+      $FFFC bit 2: select SRAM bank for slot 2 (32 KiB SRAM only)
+      $FFFC bit 4: map SRAM over system RAM ($C000-$FFFF)
+
+    SRAM contents survive mapper reset. System-RAM mirror behavior and the
+    $3E gating of cartridge selection are handled by the system Bus.
 ]]
 local SegaMapper = {}
 SegaMapper.__index = SegaMapper
@@ -17,6 +20,12 @@ local ADDRESS_MASK = 0xFFFF
 local BANK_SIZE = 0x4000
 local FIXED_ROM_SIZE = 0x0400
 local ROM_END = 0xBFFF
+local RAM_START = 0xC000
+local RAM_SIZES = {
+    [0x2000] = true,
+    [0x4000] = true,
+    [0x8000] = true,
+}
 
 local function normalizeAddress(address)
     assert(type(address) == "number", "Address must be a number")
@@ -28,7 +37,16 @@ local function normalizeByte(value)
     return math.floor(value) % 0x100
 end
 
-function SegaMapper.new(romBytes)
+local function validateRAMSize(size)
+    assert(type(size) == "number" and size % 1 == 0
+        and (size == 0 or RAM_SIZES[size] == true),
+        "Cartridge RAM size must be 0, 8192, 16384 or 32768 bytes")
+    return size
+end
+
+function SegaMapper.new(romBytes, options)
+    options = options or {}
+    assert(type(options) == "table", "Mapper options must be a table")
     assert(type(romBytes) == "table", "ROM must be provided as a byte array")
 
     local romSize = #romBytes
@@ -47,16 +65,33 @@ function SegaMapper.new(romBytes)
         rom[index] = value
     end
 
+    local ramSize = validateRAMSize(options.cartridgeRAMSize or 0)
+    local ramFill = options.cartridgeRAMFillValue or 0
+    assert(type(ramFill) == "number" and ramFill % 1 == 0
+        and ramFill >= 0 and ramFill <= 0xFF,
+        "Cartridge RAM fill value must be an integer from 0 to 255")
+
     local self = setmetatable({}, SegaMapper)
     self.rom = rom
     self.romSize = romSize
     self.bankCount = math.ceil(romSize / BANK_SIZE)
+    self.cartridgeRAMSize = ramSize
+    self.cartridgeRAM = nil
+
+    if ramSize > 0 then
+        self.cartridgeRAM = table.create and table.create(ramSize) or {}
+        for index = 1, ramSize do
+            self.cartridgeRAM[index] = ramFill
+        end
+    end
+
     self:reset()
     return self
 end
 
 function SegaMapper:reset()
     -- Standard power-up mapping: banks 0, 1 and 2 in the three slots.
+    -- Do not clear SRAM: battery-backed cartridge contents persist.
     self.controlRegister = 0
     self.bankRegisters = {
         [0] = 0,
@@ -65,8 +100,45 @@ function SegaMapper:reset()
     }
 end
 
+function SegaMapper:_getCartridgeRAMOffset(address)
+    if self.cartridgeRAM == nil then
+        return nil
+    end
+
+    local normalized = normalizeAddress(address)
+    local control = self.controlRegister
+
+    if normalized >= 0x8000 and normalized <= 0xBFFF
+        and bit32.band(control, 0x08) ~= 0 then
+        local bank = bit32.band(control, 0x04) ~= 0 and 1 or 0
+        local offset = bank * BANK_SIZE + (normalized - 0x8000)
+        return offset % self.cartridgeRAMSize
+    end
+
+    if normalized >= RAM_START and bit32.band(control, 0x10) ~= 0 then
+        -- The $C000-$FFFF overlay is a single 16 KiB window. For smaller SRAM
+        -- capacities the hardware window repeats the available RAM.
+        return (normalized - RAM_START) % self.cartridgeRAMSize
+    end
+
+    return nil
+end
+
+function SegaMapper:isCartridgeRAMMapped(address)
+    return self:_getCartridgeRAMOffset(address) ~= nil
+end
+
+function SegaMapper:getCartridgeRAMSize()
+    return self.cartridgeRAMSize
+end
+
 function SegaMapper:read(address)
     local normalized = normalizeAddress(address)
+    local ramOffset = self:_getCartridgeRAMOffset(normalized)
+    if ramOffset ~= nil then
+        return self.cartridgeRAM[ramOffset + 1]
+    end
+
     if normalized > ROM_END then
         return nil
     end
@@ -96,20 +168,24 @@ end
 function SegaMapper:write(address, value)
     local normalized = normalizeAddress(address)
     local byteValue = normalizeByte(value)
+    local registerHandled = false
 
     if normalized == 0xFFFC then
         self.controlRegister = byteValue
-        return true
-    end
-
-    if normalized >= 0xFFFD and normalized <= 0xFFFF then
+        registerHandled = true
+    elseif normalized >= 0xFFFD and normalized <= 0xFFFF then
         local slot = normalized - 0xFFFD
         self.bankRegisters[slot] = byteValue
+        registerHandled = true
+    end
+
+    local ramOffset = self:_getCartridgeRAMOffset(normalized)
+    if ramOffset ~= nil then
+        self.cartridgeRAM[ramOffset + 1] = byteValue
         return true
     end
 
-    -- Ordinary writes to ROM are ignored by this mapper.
-    return false
+    return registerHandled
 end
 
 function SegaMapper:getControlRegister()
