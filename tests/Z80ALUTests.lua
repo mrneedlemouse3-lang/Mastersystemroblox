@@ -330,11 +330,11 @@ local function run()
         end
     end
 
-    -- BIT (HL) can provide the address-high byte for the undocumented X/Y flags.
+    -- BIT can receive a MEMPTR-derived high byte for the undocumented X/Y flags.
     do
         local _, flags = ALU.testBit(0x00, 0, F.C, 0x28)
         expectEqual(flags, bit32.bor(F.C, F.H, F.Y, F.Z, F.PV),
-            "BIT (HL) address-derived X/Y flags")
+            "BIT MEMPTR-derived X/Y flags")
     end
 
     assert(not pcall(function()
