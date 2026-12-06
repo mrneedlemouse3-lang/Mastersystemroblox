@@ -1255,6 +1255,36 @@ local function run()
             "LD (IX-2),H reads ordinary H when indexed memory participates")
     end
 
+    -- Indexed displacements wrap through the 16-bit address space and
+    -- feed normal ALU operations, including the expected Z80 flags.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xDD, [1] = 0x86, [2] = 0xFE, -- ADD A,(IX-2)
+        }, { IX = 0x0001, AF = 0x7F00 })
+        local registers = cpu:getRegisters()
+        memory[0xFFFF] = 0x01
+        expectEqual(cpu:step(), 19, "indexed ALU signed-displacement T-states")
+        expectEqual(registers:get8("A"), 0x80,
+            "indexed ALU reads after 16-bit address wrap")
+        expectEqual(registers:get8("F"), 0x94,
+            "indexed ALU flags match ordinary ADD")
+        expectEqual(registers:get16("WZ"), 0xFFFF,
+            "indexed address calculation wraps and updates WZ")
+    end
+
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xFD, [1] = 0x7E, [2] = 0xFF, -- LD A,(IY-1)
+        }, { IY = 0x0000, AF = 0x0000 })
+        local registers = cpu:getRegisters()
+        memory[0xFFFF] = 0xA5
+        expectEqual(cpu:step(), 19, "indexed wraparound load T-states")
+        expectEqual(registers:get8("A"), 0xA5,
+            "IY-1 reads from FFFF")
+        expectEqual(registers:get16("WZ"), 0xFFFF,
+            "IY-1 stores wrapped effective address in WZ")
+    end
+
     -- Indexed stack/control instructions and prefix chaining.
     do
         local cpu, memory = createMachine({
