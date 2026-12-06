@@ -231,6 +231,16 @@ local function run()
     expectEqual(oldSnapshotReason, "stale_session",
         "old session snapshot rejection reason")
 
+    -- Explicit clear also fences late snapshots for the detached session.
+    expectEqual(router:clear(), true, "router clears current session")
+    expectEqual(router:getSnapshot().active, false,
+        "manual clear deactivates the router")
+    local staleAfterClear, staleAfterClearReason = router:applySnapshot(nextSession)
+    expectEqual(staleAfterClear, false,
+        "manual clear rejects the prior session snapshot")
+    expectEqual(staleAfterClearReason, "stale_session",
+        "manual clear stale-session reason")
+
     expectEqual(router:destroy(), true, "router destroys")
     expectEqual(router:getSnapshot().destroyed, true, "destroyed state is exposed")
     local afterDestroy, afterDestroyReason = router:applySnapshot(nextSession)

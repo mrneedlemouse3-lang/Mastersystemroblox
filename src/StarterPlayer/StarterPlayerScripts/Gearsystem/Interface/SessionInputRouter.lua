@@ -386,6 +386,14 @@ function SessionInputRouter:clear()
     if not cleared then
         return false, reason
     end
+    -- A caller-initiated clear ends this local attachment too. Remember the
+    -- session id so a delayed snapshot cannot resurrect stale controller state.
+    if self.sessionId ~= nil then
+        self.lastEndedSessionId = math.max(
+            self.lastEndedSessionId,
+            self.sessionId
+        )
+    end
     self.sessionId = nil
     self.revision = -1
     self.slotUsers = {}
