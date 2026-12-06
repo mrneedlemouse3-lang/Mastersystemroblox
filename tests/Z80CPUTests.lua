@@ -654,6 +654,125 @@ local function run()
         end
     end
 
+    -- ED 16-bit arithmetic covers carry-in, half-carry, overflow, sign,
+    -- zero, undocumented X/Y and the aggregate instruction timing.
+    do
+        local adc = createMachine({
+            [0] = 0xED, [1] = 0x4A, -- ADC HL,BC
+        }, { HL = 0x7FFF, BC = 0x0001, AF = 0x0000 })
+        local adcRegisters = adc:getRegisters()
+        expectEqual(adc:step(), 15, "ADC HL,BC T-states")
+        expectEqual(adcRegisters:get16("HL"), 0x8000, "ADC HL,BC result")
+        expectEqual(adcRegisters:get8("F"), 0x94,
+            "ADC HL,BC sign/overflow/half-carry flags")
+        expectEqual(adcRegisters:get16("WZ"), 0x8000,
+            "ADC HL,BC MEMPTR")
+
+        local sbc = createMachine({
+            [0] = 0xED, [1] = 0x52, -- SBC HL,DE
+        }, { HL = 0x8000, DE = 0x0001, AF = FLAG.C })
+        local sbcRegisters = sbc:getRegisters()
+        expectEqual(sbc:step(), 15, "SBC HL,DE T-states")
+        expectEqual(sbcRegisters:get16("HL"), 0x7FFE, "SBC HL,DE result")
+        expectEqual(sbcRegisters:get8("F"), 0x3E,
+            "SBC HL,DE borrow/overflow/half-carry/X/Y flags")
+    end
+
+    -- ED pair loads/stores use the normal little-endian memory bus and update WZ.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0x43, [2] = 0x00, [3] = 0x30, -- LD ($3000),BC
+            [4] = 0xED, [5] = 0x4B, [6] = 0x00, [7] = 0x30, -- LD BC,($3000)
+        }, { BC = 0x1234 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 20, "LD (nn),BC T-states")
+        expectEqual(memory[0x3000], 0x34, "LD (nn),BC low byte")
+        expectEqual(memory[0x3001], 0x12, "LD (nn),BC high byte")
+        expectEqual(registers:get16("WZ"), 0x3001, "LD (nn),BC WZ")
+        registers:set16("BC", 0)
+        expectEqual(cpu:step(), 20, "LD BC,(nn) T-states")
+        expectEqual(registers:get16("BC"), 0x1234, "LD BC,(nn) result")
+        expectEqual(registers:get16("WZ"), 0x3001, "LD BC,(nn) WZ")
+    end
+
+    -- NEG computes 0-A, including the signed $80 edge case and all flags.
+    do
+        local cpu = createMachine({ [0] = 0xED, [1] = 0x44 }, { AF = 0x0180 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 8, "NEG T-states")
+        expectEqual(registers:get8("A"), 0xFF, "NEG result")
+        expectEqual(registers:get8("F"), 0xBB, "NEG flags")
+    end
+
+    -- RETN restores IFF1 from IFF2 and returns through the normal stack.
+    do
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0x45,
+            [0xD000] = 0x34, [0xD001] = 0x12,
+        }, { SP = 0xD000, IFF1 = false, IFF2 = true })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 14, "RETN T-states")
+        expectEqual(registers:get16("PC"), 0x1234, "RETN return address")
+        expectEqual(registers:get16("WZ"), 0x1234, "RETN WZ")
+        expectEqual(registers:get16("SP"), 0xD002, "RETN stack pointer")
+        expectEqual(registers.IFF1, true, "RETN restores IFF1")
+        expectEqual(registers.IFF2, true, "RETN preserves IFF2")
+    end
+
+    -- LD I/R,A and LD A,I/R preserve carry; A,I/R set P/V from IFF2.
+    do
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0x47, -- LD I,A
+            [2] = 0xED, [3] = 0x57, -- LD A,I
+            [4] = 0xED, [5] = 0x4F, -- LD R,A
+            [6] = 0xED, [7] = 0x5F, -- LD A,R
+        }, { AF = 0xAB01, IFF2 = true })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 9, "LD I,A T-states")
+        expectEqual(registers:get8("I"), 0xAB, "LD I,A result")
+        expectEqual(cpu:step(), 9, "LD A,I T-states")
+        expectEqual(registers:get8("A"), 0xAB, "LD A,I result")
+        expectEqual(registers:get8("F"), 0xAD,
+            "LD A,I flags preserve carry and set P/V from IFF2")
+        expectEqual(cpu:step(), 9, "LD R,A T-states")
+        expectEqual(registers:get8("R"), 0xAB, "LD R,A result")
+        expectEqual(cpu:step(), 9, "LD A,R T-states")
+        expectEqual(registers:get8("A"), 0xAF,
+            "LD A,R sees refresh increments from its ED/opcode fetch")
+        expectEqual(registers:get8("F"), 0xAD,
+            "LD A,R flags follow IFF2 and preserve carry")
+    end
+
+    -- RRD/RLD rotate decimal nibbles between A and (HL), updating flags.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0x67, -- RRD
+            [2] = 0xED, [3] = 0x6F, -- RLD
+            [0xC100] = 0x34,
+        }, { AF = 0x12C1, HL = 0xC100 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 18, "RRD T-states")
+        expectEqual(registers:get8("A"), 0x14, "RRD accumulator result")
+        expectEqual(memory[0xC100], 0x23, "RRD memory result")
+        expectEqual(registers:get8("F"), 0x05, "RRD flags")
+        expectEqual(registers:get16("WZ"), 0xC101, "RRD WZ")
+
+        expectEqual(cpu:step(), 18, "RLD T-states")
+        expectEqual(registers:get8("A"), 0x12, "RLD accumulator result")
+        expectEqual(memory[0xC100], 0x34, "RLD memory result")
+        expectEqual(registers:get8("F"), 0x01, "RLD flags")
+    end
+
+    -- ED 77 and ED 7F are documented two-byte NOP aliases.
+    do
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0x77,
+            [2] = 0xED, [3] = 0x7F,
+        })
+        expectEqual(cpu:step(), 8, "ED 77 NOP alias")
+        expectEqual(cpu:step(), 8, "ED 7F NOP alias")
+    end
+
     -- Unsupported prefixes fail loudly instead of silently becoming NOP.
     do
         local cpu = createMachine({ [0] = 0xDD })
