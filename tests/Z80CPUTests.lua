@@ -22,7 +22,7 @@ local function expectEqual(actual, expected, label)
     ))
 end
 
-local function createMachine(program, initialState)
+local function createMachine(program, initialState, ioBus)
     -- Sparse memory keeps each test fixture small; unwritten bytes read as 0.
     local memory = {}
     for address, value in pairs(program) do
@@ -40,7 +40,7 @@ local function createMachine(program, initialState)
         return true
     end
 
-    return Z80CPU.new(bus, initialState), memory
+    return Z80CPU.new(bus, initialState, ioBus), memory
 end
 
 local function run()
@@ -380,6 +380,92 @@ local function run()
         cpu:requestNMI()
         expectEqual(cpu:step(), 11, "NMI wakes masked HALT")
         expectEqual(cpu:isHalted(), false, "NMI exits masked HALT")
+    end
+
+    -- Immediate IN/OUT preserve Z80's full I/O address formed with A.
+    do
+        local ioBus = { readAddress = nil, writeAddress = nil, writeValue = nil }
+        function ioBus:read(address)
+            self.readAddress = address
+            return 0x66
+        end
+        function ioBus:write(address, value)
+            self.writeAddress = address
+            self.writeValue = value
+            return true
+        end
+
+        local input = createMachine({ [0] = 0xDB, [1] = 0xBE },
+            { AF = 0x34A5 }, ioBus)
+        local inputRegisters = input:getRegisters()
+        expectEqual(input:step(), 11, "IN A,(n) T-states")
+        expectEqual(inputRegisters:get8("A"), 0x66, "IN A,(n) result")
+        expectEqual(inputRegisters:get8("F"), 0xA5, "IN A,(n) preserves flags")
+        expectEqual(ioBus.readAddress, 0x34BE, "IN A,(n) full port address")
+        expectEqual(inputRegisters:get16("WZ"), 0x34BF, "IN A,(n) WZ")
+
+        local output = createMachine({ [0] = 0xD3, [1] = 0x7F },
+            { AF = 0x127F }, ioBus)
+        local outputRegisters = output:getRegisters()
+        expectEqual(output:step(), 11, "OUT (n),A T-states")
+        expectEqual(ioBus.writeAddress, 0x127F, "OUT (n),A full port address")
+        expectEqual(ioBus.writeValue, 0x12, "OUT (n),A value")
+        expectEqual(outputRegisters:get8("F"), 0x7F, "OUT (n),A preserves flags")
+    end
+
+    -- ED IN/OUT (C) instructions use BC and implement input flags.
+    do
+        local ioBus = { readAddress = nil, writeAddress = nil, writeValue = nil }
+        function ioBus:read(address)
+            self.readAddress = address
+            return 0xA5
+        end
+        function ioBus:write(address, value)
+            self.writeAddress = address
+            self.writeValue = value
+        end
+
+        local input = createMachine({ [0] = 0xED, [1] = 0x40 },
+            { BC = 0xDC5A, AF = FLAG.C }, ioBus)
+        local inputRegisters = input:getRegisters()
+        expectEqual(input:step(), 12, "IN B,(C) T-states")
+        expectEqual(inputRegisters:get8("B"), 0xA5, "IN B,(C) result")
+        expectEqual(inputRegisters:get8("F"), 0xAD, "IN B,(C) flags preserve carry")
+        expectEqual(ioBus.readAddress, 0xDC5A, "IN B,(C) port address")
+        expectEqual(inputRegisters:get16("WZ"), 0xDC5B, "IN B,(C) WZ")
+        expectEqual(inputRegisters:get8("R"), 2, "ED prefix increments refresh twice")
+
+        local output = createMachine({ [0] = 0xED, [1] = 0x49 },
+            { BC = 0xDC7F }, ioBus)
+        expectEqual(output:step(), 12, "OUT (C),C T-states")
+        expectEqual(ioBus.writeAddress, 0xDC7F, "OUT (C),C port address")
+        expectEqual(ioBus.writeValue, 0x7F, "OUT (C),C value")
+
+        local zeroOutput = createMachine({ [0] = 0xED, [1] = 0x71 },
+            { BC = 0x00BE }, ioBus)
+        expectEqual(zeroOutput:step(), 12, "OUT (C),0 T-states")
+        expectEqual(ioBus.writeValue, 0, "OUT (C),0 writes zero")
+
+        local flagOnlyInput = createMachine({ [0] = 0xED, [1] = 0x70 },
+            { BC = 0xDC00, AF = 0x1101 }, ioBus)
+        expectEqual(flagOnlyInput:step(), 12, "IN (C) T-states")
+        expectEqual(flagOnlyInput:getRegisters():get8("A"), 0x11,
+            "IN (C) does not modify A")
+        expectEqual(flagOnlyInput:getRegisters():get8("F"), 0xAD,
+            "IN (C) updates flags")
+    end
+
+    -- ED interrupt-mode instructions set the mode consumed by INT acknowledge.
+    do
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0x56,
+            [2] = 0xED, [3] = 0x5E,
+        })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 8, "IM 1 instruction T-states")
+        expectEqual(registers:getInterruptMode(), 1, "IM 1 mode")
+        expectEqual(cpu:step(), 8, "IM 2 instruction T-states")
+        expectEqual(registers:getInterruptMode(), 2, "IM 2 mode")
     end
 
     -- runFor consumes whole instructions and can exceed the requested budget.
