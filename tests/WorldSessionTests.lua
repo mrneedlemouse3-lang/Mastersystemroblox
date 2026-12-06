@@ -63,6 +63,8 @@ local function run()
     expectEqual(snapshot.spectatorCount, 0, "new session has no spectators")
 
     local originalSessionId = snapshot.sessionId
+    local p1InputEpoch = snapshot.p1InputEpoch
+    expectEqual(type(p1InputEpoch), "number", "P1 receives an input epoch")
     allowed, reason = manager:startSession("house-one", 101, "solo")
     expectEqual(allowed, false, "house cannot create a second concurrent session")
     expectEqual(reason, "session_exists", "duplicate session rejection reason")
@@ -90,9 +92,11 @@ local function run()
     expectEqual(snapshot.spectatorCount, 1,
         "claiming P2 removes only that user's spectator role")
     expectEqual(snapshot.p2UserId, 202, "P2 slot records the new player")
+    local firstP2InputEpoch = snapshot.p2InputEpoch
+    expectEqual(type(firstP2InputEpoch), "number", "P2 receives an input epoch")
 
     local inputAccepted, inputEvent = manager:submitInput(
-        "house-one", 101, 0, "Up", true
+        "house-one", 101, p1InputEpoch, 0, "Up", true
     )
     expectEqual(inputAccepted, true, "P1 input is accepted")
     expectEqual(inputEvent.playerSlot, 1, "P1 input is routed to controller one")
@@ -100,23 +104,23 @@ local function run()
         "input event is bound to the active session")
 
     inputAccepted, inputEvent = manager:submitInput(
-        "house-one", 202, 0, "Button1", true
+        "house-one", 202, firstP2InputEpoch, 0, "Button1", true
     )
     expectEqual(inputAccepted, true, "P2 input is accepted")
     expectEqual(inputEvent.playerSlot, 2, "P2 input is routed to controller two")
     inputAccepted, reason = manager:submitInput(
-        "house-one", 202, 0, "Button1", false
+        "house-one", 202, firstP2InputEpoch, 0, "Button1", false
     )
     expectEqual(inputAccepted, false, "duplicate input sequence is rejected")
     expectEqual(reason, "stale_input_sequence", "sequence rejection reason")
 
     inputAccepted, reason = manager:submitInput(
-        "house-one", 202, 1, "Fire", true
+        "house-one", 202, firstP2InputEpoch, 1, "Fire", true
     )
     expectEqual(inputAccepted, false, "unknown button is rejected")
     expectEqual(reason, "invalid_button", "button rejection reason")
     inputAccepted, reason = manager:submitInput(
-        "house-one", 303, 1, "Up", true
+        "house-one", 303, 1, 1, "Up", true
     )
     expectEqual(inputAccepted, false, "spectator cannot submit controller input")
     expectEqual(reason, "not_an_active_player", "spectator input rejection")
@@ -132,9 +136,22 @@ local function run()
 
     joined, snapshot = manager:joinPlayer2("house-one", 202)
     expectEqual(joined, true, "vacated P2 slot can be claimed again")
-    inputAccepted = manager:submitInput("house-one", 202, 0, "Right", true)
+    local rejoinedP2InputEpoch = snapshot.p2InputEpoch
+    expectEqual(rejoinedP2InputEpoch ~= firstP2InputEpoch, true,
+        "a new P2 membership receives a different input epoch")
+    inputAccepted, reason = manager:submitInput(
+        "house-one", 202, firstP2InputEpoch, 5, "Right", true
+    )
+    expectEqual(inputAccepted, false,
+        "delayed input from an earlier P2 membership is rejected")
+    expectEqual(reason, "stale_input_epoch", "old membership epoch rejection")
+    inputAccepted = manager:submitInput(
+        "house-one", 202, rejoinedP2InputEpoch, 0, "Right", true
+    )
     expectEqual(inputAccepted, true, "rejoined P2 starts a new input sequence")
-    inputAccepted = manager:submitInput("house-one", 101, 1, "Up", true)
+    inputAccepted = manager:submitInput(
+        "house-one", 101, p1InputEpoch, 1, "Up", true
+    )
     expectEqual(inputAccepted, true, "P1 updates a held direction")
 
     local beforePromotion = manager:getSnapshot("house-one")
@@ -149,6 +166,8 @@ local function run()
         "promotion does not create a replacement session")
     expectEqual(leaveEvent.snapshot.p1UserId, 202,
         "former P2 now owns controller one")
+    expectEqual(leaveEvent.snapshot.p1InputEpoch, rejoinedP2InputEpoch,
+        "promotion preserves the P2 input epoch")
     expectEqual(leaveEvent.snapshot.p2UserId, nil,
         "promotion frees controller two")
     expectEqual(leaveEvent.snapshot.p1InputState.Right, true,
@@ -165,12 +184,12 @@ local function run()
         "spectators remain attached to the same session")
 
     inputAccepted, inputEvent = manager:submitInput(
-        "house-one", 202, 1, "Right", false
+        "house-one", 202, rejoinedP2InputEpoch, 1, "Right", false
     )
     expectEqual(inputAccepted, true, "promoted P1 continues its input sequence")
     expectEqual(inputEvent.playerSlot, 1, "promoted player's input targets P1")
     inputAccepted, reason = manager:submitInput(
-        "house-one", 101, 2, "Up", true
+        "house-one", 101, p1InputEpoch, 2, "Up", true
     )
     expectEqual(inputAccepted, false, "departed P1 cannot submit more input")
     expectEqual(reason, "not_an_active_player", "departed player input rejection")

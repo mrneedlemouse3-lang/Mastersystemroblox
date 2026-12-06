@@ -95,7 +95,13 @@ function SessionManager.new(options)
     self.canWatchHouse = options.canWatchHouse
     self.sessions = {}
     self.nextSessionId = 0
+    self.nextInputEpoch = 0
     return self
+end
+
+function SessionManager:_allocateInputEpoch()
+    self.nextInputEpoch = self.nextInputEpoch + 1
+    return self.nextInputEpoch
 end
 
 function SessionManager:startSession(houseId, ownerUserId, gameId)
@@ -133,6 +139,7 @@ function SessionManager:startSession(houseId, ownerUserId, gameId)
     end
 
     self.nextSessionId = self.nextSessionId + 1
+    local ownerInputEpoch = self:_allocateInputEpoch()
     local session = {
         houseId = houseId,
         sessionId = self.nextSessionId,
@@ -148,6 +155,9 @@ function SessionManager:startSession(houseId, ownerUserId, gameId)
         },
         lastInputSequences = {
             [ownerUserId] = -1,
+        },
+        inputEpochs = {
+            [ownerUserId] = ownerInputEpoch,
         },
         revision = 1,
     }
@@ -189,6 +199,7 @@ function SessionManager:joinPlayer2(houseId, userId)
     session.p2UserId = userId
     session.inputStates[userId] = newInputState()
     session.lastInputSequences[userId] = -1
+    session.inputEpochs[userId] = self:_allocateInputEpoch()
     session.revision = session.revision + 1
     return true, self:getSnapshot(houseId)
 end
@@ -223,13 +234,9 @@ function SessionManager:addSpectator(houseId, userId)
     return true, self:getSnapshot(houseId)
 end
 
-function SessionManager:submitInput(houseId, userId, sequence, button, pressed)
+function SessionManager:submitInput(houseId, userId, inputEpoch, sequence, button, pressed)
     if not isValidHouseId(houseId) or not isValidUserId(userId) then
         return false, "invalid_identity"
-    end
-    if type(sequence) ~= "number" or sequence < 0
-        or sequence % 1 ~= 0 or sequence >= math.huge then
-        return false, "invalid_sequence"
     end
     if type(button) ~= "string" or BUTTON_SET[button] ~= true then
         return false, "invalid_button"
@@ -252,6 +259,18 @@ function SessionManager:submitInput(houseId, userId, sequence, button, pressed)
         return false, "not_an_active_player"
     end
 
+    if type(inputEpoch) ~= "number" or inputEpoch < 1
+        or inputEpoch % 1 ~= 0 or inputEpoch >= math.huge then
+        return false, "invalid_input_epoch"
+    end
+    if inputEpoch ~= session.inputEpochs[userId] then
+        return false, "stale_input_epoch"
+    end
+    if type(sequence) ~= "number" or sequence < 0
+        or sequence % 1 ~= 0 or sequence >= math.huge then
+        return false, "invalid_sequence"
+    end
+
     local lastSequence = session.lastInputSequences[userId] or -1
     if sequence <= lastSequence then
         return false, "stale_input_sequence"
@@ -269,6 +288,7 @@ function SessionManager:submitInput(houseId, userId, sequence, button, pressed)
         revision = session.revision,
         userId = userId,
         playerSlot = playerSlot,
+        inputEpoch = inputEpoch,
         sequence = sequence,
         button = button,
         pressed = pressed,
@@ -298,6 +318,7 @@ function SessionManager:leave(houseId, userId)
         session.p2UserId = nil
         session.inputStates[userId] = nil
         session.lastInputSequences[userId] = nil
+        session.inputEpochs[userId] = nil
         session.revision = session.revision + 1
         return true, {
             eventType = "player2_left",
@@ -317,6 +338,7 @@ function SessionManager:leave(houseId, userId)
         session.p2UserId = nil
         session.inputStates[userId] = nil
         session.lastInputSequences[userId] = nil
+        session.inputEpochs[userId] = nil
         session.inputStates[promotedUserId] = promotedState
         session.revision = session.revision + 1
 
@@ -376,6 +398,9 @@ function SessionManager:getSnapshot(houseId)
         playerCount = session.playerCount,
         p1UserId = session.p1UserId,
         p2UserId = session.p2UserId,
+        p1InputEpoch = session.inputEpochs[session.p1UserId],
+        p2InputEpoch = session.p2UserId ~= nil
+            and session.inputEpochs[session.p2UserId] or nil,
         spectatorCount = countSpectators(session.spectators),
         p1InputState = copyInputState(session.inputStates[session.p1UserId]),
         p2InputState = copyInputState(

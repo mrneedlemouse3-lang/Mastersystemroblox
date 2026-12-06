@@ -18,9 +18,9 @@ A seleção de jogo não aceita quantidade de jogadores enviada pelo cliente: a 
 - startSession(houseId, ownerUserId, gameId) cria uma sessão quando o solicitante é o proprietário e o jogo existe no catálogo.
 - joinPlayer2(houseId, userId) ocupa o segundo controle apenas se o jogo declarar dois jogadores e o callback do servidor autorizar a entrada.
 - addSpectator(houseId, userId) registra um espectador sem ocupar os slots de controle.
-- submitInput(houseId, userId, sequence, button, pressed) valida papel ativo, botão, estado e sequência monotônica. Retorna um evento pequeno com casa, sessão, slot P1/P2 e sequência para o servidor retransmitir.
+- submitInput(houseId, userId, inputEpoch, sequence, button, pressed) valida papel ativo, geração atual da associação do jogador, botão, estado e sequência monotônica. inputEpoch é renovado ao entrar numa nova vaga e rejeita pacotes atrasados de uma participação anterior; ao promover P2 a P1, a geração e a sequência atuais são preservadas. Retorna um evento pequeno com casa, sessão, slot P1/P2, geração e sequência para o servidor retransmitir.
 - leave(houseId, userId) libera P2 quando ele sai; quando P1 sai com P2 presente, promove P2 sem alterar sessionId e carrega o estado dos botões mantidos para P1; quando não há P2, encerra a sessão.
-- getSnapshot(houseId) retorna a visão pública da sessão e cópias defensivas dos estados de botão; getRole(houseId, userId) consulta o papel atual.
+- getSnapshot(houseId) retorna a visão da sessão, gerações de entrada atuais e cópias defensivas dos estados de botão; getRole(houseId, userId) consulta o papel atual.
 
 A camada de integração futura deve conectar esses eventos a RemoteEvents, validar presença/proximidade e retransmitir as transições aos clientes. Cada cliente executa localmente sua própria máquina determinística; o servidor valida e ordena entradas e coordena os papéis. Vídeo e áudio não devem trafegar pelo servidor.
 
