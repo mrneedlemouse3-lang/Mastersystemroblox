@@ -86,3 +86,16 @@ O VDP pode mapear as portas $BE/$BF em `IOPortBus`. O flag de frame pending e o 
 
 
 A CPU também recebe uma linha INT de nível por `setInterruptLine(asserted, dataBusByte)`, distinta do pedido latched `requestInterrupt`. O VDP oferece `syncCPUInterrupt(cpu)` para refletir o estado frame-pending + R1.IE0 nessa linha, usando $FF (RST $38) como byte de barramento padrão SMS no modo IM 0. A sincronização é explícita e deve ser chamada pelo futuro scheduler do sistema após alterações de status/controle do VDP. A geração temporal automática de VBlank ainda está pendente.
+
+
+## Referências técnicas e implementação do fundo Mode 4
+
+Fontes consultadas para a renderização inicial:
+- [SMS Power! — Modes](https://www.smspower.org/Development/Modes): Mode 4, resolução padrão 256×192, tilemap 32×28 e recursos de scroll.
+- [SMS Power! — Tiles](https://www.smspower.org/Development/Tiles): tiles 8×8 em 4 bpp, 32 bytes por tile e disposição dos quatro planos de bits por linha.
+- [SMS Power! — Tilemap](https://www.smspower.org/Development/Tilemap): estrutura little-endian dos atributos de tile, base da name table, H/V flip, palette, priority, H-scroll, V-scroll e locks de R0.
+- [SMS Power! — VDP Registers](https://www.smspower.org/Development/VDPRegisters): base address da name table em R2 e controles de scroll/mode em R0/R8/R9.
+
+`renderBackgroundLine(scanline)` produz índices de paleta de 0 a 31 e máscara de prioridade para uma linha de 256 pixels. `renderBackgroundFrame()` produz 192 linhas; a composição de sprites não faz parte desta fatia. O decodificador usa os 4 bytes de planos de cada linha de tile uma vez e reutiliza os oito pixels do segmento, reduzindo leituras repetidas de VRAM. `getPaletteRGB` expande cada canal de dois bits para oito bits. O scroll vertical de R9 é capturado por `beginFrame()`, e a renderização completa chama esse método automaticamente.
+
+O escopo atual é exclusivamente o fundo do Mode 4 de 192 linhas. Modos 224/240, sprites, composição, varredura temporal, HBlank/VBlank automáticos e wait states ainda estão pendentes. Os novos testes de renderização foram escritos e revisados estaticamente, mas não executados em Luau/Roblox Studio nesta sessão.
