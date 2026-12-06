@@ -48,7 +48,10 @@ function Machine.new(romBytes, options)
     local self = setmetatable({}, Machine)
     self.ramFillValue = options.ramFillValue or 0
     self.memory = Memory.new(self.ramFillValue)
-    self.mapper = SegaMapper.new(romBytes)
+    self.mapper = SegaMapper.new(romBytes, {
+        cartridgeRAMSize = options.cartridgeRAMSize or 0,
+        cartridgeRAMFillValue = options.cartridgeRAMFillValue or 0,
+    })
     self.memoryControl = MemoryControl.new(options.memoryControlValue)
     self.memoryBus = Bus.new(self.memory, self.mapper, self.memoryControl)
     self.ioBus = IOPortBus.new(options.unmappedIOValue)
