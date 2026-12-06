@@ -9,35 +9,23 @@ A estrutura de testes deve evoluir em camadas:
 5. Integração: ROMs de teste sintéticas e, quando legalmente permitido, jogos licenciados.
 6. World: isolamento de casas, P1/P2, promoção de P2 e espectadores.
 
-## Como executar os testes no Roblox Studio
+## Como executar todos os testes no Roblox Studio
 
-Com o projeto sincronizado pelo Rojo e aberto no Roblox Studio, execute cada módulo no Command Bar ou em um script de teste.
-
-### RAM
+Com o projeto sincronizado pelo Rojo e aberto no Roblox Studio, execute no Command Bar:
 
     local tests = require(game:GetService("ServerStorage")
         :WaitForChild("GearsystemTests")
-        :WaitForChild("MemoryTests"))
+        :WaitForChild("RunCoreTests"))
     assert(tests.run())
-    print("Memory tests passed")
+    print("Gearsystem Core tests passed")
 
-### Mapper Sega
+O executor chama MemoryTests, SegaMapperTests e BusTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
 
-    local tests = require(game:GetService("ServerStorage")
-        :WaitForChild("GearsystemTests")
-        :WaitForChild("SegaMapperTests"))
-    assert(tests.run())
-    print("Sega mapper tests passed")
+## Cobertura atual
 
-### Barramento de memória
-
-    local tests = require(game:GetService("ServerStorage")
-        :WaitForChild("GearsystemTests")
-        :WaitForChild("BusTests"))
-    assert(tests.run())
-    print("Bus tests passed")
-
-Os testes do mapper usam uma ROM sintética cujos bancos contêm valores distintos, verificando a janela fixa de 1 KiB, a seleção das três janelas de 16 KiB, registradores e leitura de bytes ausentes no último banco. Os testes do barramento verificam a separação cartucho/RAM, o espelhamento de RAM e a escrita simultânea dos registradores do mapper na RAM.
+- RAM: mapa de 8 KiB em $C000-$DFFF, espelhamento em $E000-$FFFF, escritas, reset, truncamento e wrap de endereço.
+- Mapper Sega: ROM sintética com bancos distintos, janela fixa de 1 KiB, seleção das três janelas ROM de 16 KiB, registradores e bytes ausentes no banco final.
+- Barramento: separação entre cartucho e RAM, espelhamento de RAM e escrita simultânea dos registradores do mapper na RAM.
 
 ## Critério de aprovação
 
