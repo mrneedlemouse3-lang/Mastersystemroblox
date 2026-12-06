@@ -50,7 +50,7 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 
 Os writes do registrador são decodificados nos endereços pares de I/O `$00-$3E`, com `$3E` como endereço convencional. O bit 6 bloqueia leituras/escritas no mapper/cartucho; o bit 4 bloqueia acesso à RAM de sistema em `$C000-$FFFF`; o bit 2 faz as portas de controle `$DC/$DD` retornarem linhas inativas e ignora os writes em `$3F`. VDP e PSG continuam disponíveis em seus endereços próprios, pois são dispositivos independentes. Writes em `$FFFC-$FFFF` ainda chegam ao espelho de RAM quando a RAM está habilitada; com o cartucho desabilitado, não chegam aos registradores do mapper.
 
-BIOS, card slot e expansão não possuem dispositivos montados nesta versão. A RAM de cartucho/overlays definidos por `$FFFC` também segue pendente; portanto, habilitar bits de slots sem dispositivo ainda produz open-bus. O valor `$AB` pode ser substituído por `Machine.new(romBytes, {memoryControlValue = ...})` e `reset()` restaura o perfil selecionado.
+BIOS, card slot e expansão não possuem dispositivos montados nesta versão. SRAM opcional do mapper Sega é implementada nos overlays de `$FFFC` (veja a seção seguinte), mas detecção automática da capacidade e persistência entre sessões ainda estão pendentes. O valor `$AB` pode ser substituído por `Machine.new(romBytes, {memoryControlValue = ...})` e `reset()` restaura o perfil selecionado.
 
 ## SRAM opcional do cartucho Sega
 
