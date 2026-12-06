@@ -40,6 +40,12 @@ local function wrap16(value)
     return value % 0x10000
 end
 
+-- Z80 MEMPTR after storing A through an address register: the low byte
+-- advances, while the high byte is copied from A rather than carrying.
+local function accumulatorStoreMEMPTR(address, accumulator)
+    return accumulator * 0x100 + ((address + 1) % 0x100)
+end
+
 local function hasFlag(flags, flag)
     return bit32.band(flags, flag) ~= 0
 end
@@ -898,7 +904,7 @@ function Z80CPU:_executeIndex(indexName, prefixAddress)
     elseif opcode == 0xE9 then
         local address = registers:get16(indexName)
         registers:set16("PC", address)
-        registers:set16("WZ", address)
+        -- JP (IX/IY) does not modify NMOS Z80 MEMPTR.
         return 8
     elseif opcode == 0xF9 then
         registers:set16("SP", registers:get16(indexName))
@@ -1082,32 +1088,41 @@ function Z80CPU:_execute(opcode, opcodeAddress)
     -- LD (BC/DE),A and LD A,(BC/DE).
     if opcode == 0x02 or opcode == 0x12 then
         local address = registers:get16(opcode == 0x02 and "BC" or "DE")
-        self.bus:write(address, registers:get8("A"))
+        local accumulator = registers:get8("A")
+        self.bus:write(address, accumulator)
+        registers:set16("WZ", accumulatorStoreMEMPTR(address, accumulator))
         return 7
     elseif opcode == 0x0A or opcode == 0x1A then
         local address = registers:get16(opcode == 0x0A and "BC" or "DE")
         registers:set8("A", self.bus:read(address))
+        registers:set16("WZ", wrap16(address + 1))
         return 7
     end
 
     -- LD (nn),HL / LD HL,(nn).
     if opcode == 0x22 then
-        self:_writeWord(self:_fetchWord(), registers:get16("HL"))
+        local address = self:_fetchWord()
+        self:_writeWord(address, registers:get16("HL"))
+        registers:set16("WZ", wrap16(address + 1))
         return 16
     elseif opcode == 0x2A then
         local address = self:_fetchWord()
         registers:set16("HL", self:_readWord(address))
+        registers:set16("WZ", wrap16(address + 1))
         return 16
     end
 
     -- LD (nn),A / LD A,(nn).
     if opcode == 0x32 then
         local address = self:_fetchWord()
-        self.bus:write(address, registers:get8("A"))
+        local accumulator = registers:get8("A")
+        self.bus:write(address, accumulator)
+        registers:set16("WZ", accumulatorStoreMEMPTR(address, accumulator))
         return 13
     elseif opcode == 0x3A then
         local address = self:_fetchWord()
         registers:set8("A", self.bus:read(address))
+        registers:set16("WZ", wrap16(address + 1))
         return 13
     end
 
@@ -1137,7 +1152,7 @@ function Z80CPU:_execute(opcode, opcodeAddress)
     elseif opcode == 0xE9 then
         local address = registers:get16("HL")
         registers:set16("PC", address)
-        registers:set16("WZ", address)
+        -- JP (HL) does not modify the NMOS Z80 MEMPTR register.
         return 4
     end
 
@@ -1154,7 +1169,7 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         local lowPort = self:_fetchByte()
         local portAddress = accumulator * 0x100 + lowPort
         self:_writeIO(portAddress, accumulator)
-        registers:set16("WZ", wrap16(portAddress + 1))
+        registers:set16("WZ", accumulatorStoreMEMPTR(lowPort, accumulator))
         return 11
     end
 
@@ -1174,9 +1189,11 @@ function Z80CPU:_execute(opcode, opcodeAddress)
     elseif opcode >= 0xC2 and opcode <= 0xFA and opcode % 8 == 2 then
         local condition = math.floor((opcode - 0xC2) / 8)
         local address = self:_fetchWord()
+        -- Conditional JP loads the internal address latch whether or not
+        -- the condition is satisfied; only PC depends on the condition.
+        registers:set16("WZ", address)
         if self:_condition(condition) then
             registers:set16("PC", address)
-            registers:set16("WZ", address)
         end
         return 10
     end
@@ -1217,10 +1234,11 @@ function Z80CPU:_execute(opcode, opcodeAddress)
     elseif opcode >= 0xC4 and opcode <= 0xFC and opcode % 8 == 4 then
         local condition = math.floor((opcode - 0xC4) / 8)
         local address = self:_fetchWord()
+        -- Conditional CALL also loads MEMPTR when it is not taken.
+        registers:set16("WZ", address)
         if self:_condition(condition) then
             self:_pushWord(registers:get16("PC"))
             registers:set16("PC", address)
-            registers:set16("WZ", address)
             return 17
         end
         return 10
