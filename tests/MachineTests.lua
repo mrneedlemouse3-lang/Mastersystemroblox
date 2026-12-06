@@ -115,6 +115,48 @@ local function run()
         expectEqual(#frame[1], 256, "machine frame width")
     end
 
+    -- The integrated machine routes PSG writes through $7F and exposes
+    -- controller input on $DC/$DD. Optional PCM capture follows CPU time.
+    do
+        local machine = Machine.new(makeROM({
+            [0] = 0x3E, [1] = 0x90, -- LD A,$90: channel 0 maximum volume
+            [2] = 0xD3, [3] = 0x7F, -- OUT ($7F),A
+            [4] = 0x3E, [5] = 0x8E, -- LD A,$8E: channel 0 tone low nibble
+            [6] = 0xD3, [7] = 0x7F,
+            [8] = 0x3E, [9] = 0x0F, -- LD A,$0F: tone high six bits
+            [10] = 0xD3, [11] = 0x7F,
+        }), { sampleRate = 44100 })
+
+        for _ = 1, 6 do
+            machine:step()
+        end
+        local psgState = machine.psg:getSnapshot()
+        expectEqual(psgState.toneRegisters[1], 0x0FE,
+            "Z80 OUT $7F configures PSG tone divider")
+        expectEqual(psgState.volumeRegisters[1], 0,
+            "Z80 OUT $7F configures PSG channel volume")
+
+        machine:setControllerButton(1, "Up", true)
+        expectEqual(machine.ioBus:read(0x00DC), 0xFE,
+            "controller P1 input is visible at $DC")
+        expectEqual(machine.ioBus:read(0x00C0), 0xFE,
+            "controller P1 input is visible through $DC mirror")
+        expectEqual(machine:getSnapshot().controllers.portDC, 0xFE,
+            "machine snapshot includes controller state")
+
+        expectEqual(machine:runFor(1000), 1000,
+            "integrated PSG advances with machine T-states")
+        local audioSamples = machine:drainAudioSamples()
+        expectEqual(#audioSamples, 12,
+            "machine exposes CPU-clocked PCM samples")
+
+        machine:reset()
+        expectEqual(machine.psg:getSnapshot().toneRegisters[1], 0,
+            "machine reset resets PSG registers")
+        expectEqual(machine.ioBus:read(0x00DC), 0xFF,
+            "machine reset releases controller buttons")
+    end
+
     return true
 end
 
