@@ -5,10 +5,17 @@ local ControllerPorts = require(Core:WaitForChild("ControllerPorts"))
 local IOPortBus = require(Core:WaitForChild("IOPortBus"))
 local MemoryControl = require(Core:WaitForChild("MemoryControl"))
 
+local function formatValue(value)
+    if type(value) == "number" then
+        return string.format("0x%02X", value)
+    end
+    return tostring(value)
+end
+
 local function expectEqual(actual, expected, label)
     assert(actual == expected, string.format(
-        "%s: expected 0x%02X, got 0x%02X",
-        label, expected, actual
+        "%s: expected %s, got %s",
+        label, formatValue(expected), formatValue(actual)
     ))
 end
 
