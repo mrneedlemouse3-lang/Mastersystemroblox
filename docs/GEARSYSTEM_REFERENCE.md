@@ -212,3 +212,29 @@ Para o overlay `$C000-$FFFF`, é necessário definir bit 4 de I/O `$3E` para 1 (
 `SegaMapper:reset()` restaura o mapeamento ROM padrão e limpa `$FFFC`, mas preserva o array de SRAM durante a vida da instância. `Machine:reset()` reinicializa RAM interna e registro de controle, porém mantém os dados de SRAM. Não há ainda persistência via DataStore/arquivo Roblox, detecção automática de tamanho por header ou suporte a mappers Codemasters.
 
 A função de controle `$FFFC` bits 7 (ROM write enable) e 1–0 (bank shift) ainda não está implementada; o suporte de SRAM cobre os caminhos mais comuns documentados. Como o `$FFFC` tem particularidades entre revisões do mapper, deve-se validar com ROMs de diagnóstico e hardware/ref emulador antes de alegar compatibilidade universal.
+
+## CPU Z80 — prefixos CB e ED
+
+Referências técnicas consultadas:
+- [Zilog Z80 CPU User Manual, UM0080](https://www.zilog.com/docs/z80/um0080.pdf): instruções documentadas, codificação, efeitos de registradores e flags, temporização em T-states e descrição do barramento I/O. As páginas das instruções de bloco INI/INIR descrevem B como contador, os sinais usados para formar o endereço completo da porta e a repetição de 21 T-states até a última iteração de 16 T-states.
+- [Zilog Z80 CPU Technical Manual (1977)](https://www.homecomputermuseum.nl/wp-content/uploads/2025/02/Z80_CPU_Zilog_Technical_Manual_1977.pdf): tabelas oficiais de instruções de entrada/saída, incluindo os opcodes e nomes das famílias INI/INIR/IND/INDR e OUTI/OTIR/OUTD/OTDR.
+- [The Undocumented Z80 Documented](https://www.msxarchive.nl/pub/msx/docs/datasheets/z80-documented.pdf): comportamento das flags não documentadas nos CB e ED, inclusive X/Y em BIT e as fórmulas de flags de I/O em bloco.
+- [Z80: The Last Secrets — FOSDEM 2022](https://archive.fosdem.org/2022/schedule/event/z80/attachments/slides/5207/export/events/attachments/z80/slides/5207/z80_last_secrets.pdf): detalhes de MEMPTR/WZ para operações de bloco e I/O.
+
+### Prefixo CB
+
+`Z80CPU.lua` decodifica os 256 opcodes CB em quatro grupos: oito rotações/deslocamentos (RLC/RRC/RL/RR/SLA/SRA/SLL/SRL), BIT, RES e SET, sobre B,C,D,E,H,L,(HL),A. O grupo inclui SLL, um opcode não documentado em Zilog, para reproduzir o comportamento NMOS comum; variações de clones CMOS ainda precisam de perfis específicos. Os ciclos agregados são 8 T para operandos em registrador, 12 T para BIT (HL) e 15 T para operações que leem-modificam-escrevem (HL). BIT preserva carry, define H, limpa N, espelha Z em P/V quando o bit é zero e define S apenas para BIT 7 quando o bit testado está ligado. X/Y de BIT (HL) usam o byte alto do endereço efetivo no modelo, mas a precisão de MEMPTR não está validada ciclo-a-ciclo.
+
+### Prefixo ED implementado
+
+A cobertura parcial de ED inclui ADC/SBC HL,rr; LD (nn),rr e LD rr,(nn); aliases de NEG; RETN/RETI; LD I,A, LD R,A, LD A,I e LD A,R; RRD/RLD; IN/OUT (C); IM 0/1/2; e as famílias de bloco LDI/LDD/LDIR/LDDR, CPI/CPD/CPIR/CPDR, INI/IND/INIR/INDR e OUTI/OUTD/OTIR/OTDR. Outros opcodes ED continuam falhando explicitamente em vez de serem tratados como NOP, exceto aliases de NOP identificados pelo conjunto documentado no código.
+
+As operações de transferência decrementam BC e movem HL/DE na direção indicada. As formas repetidas voltam ao prefixo ED enquanto BC não chega a zero, custando 21 T por repetição e 16 T na última iteração. LDI/LDD não atualizam WZ. Comparações CPI/CPD decrementam BC e ajustam HL; CPIR/CPDR repetem quando BC ainda não é zero e a comparação não encontrou igualdade. Nas instruções de I/O em bloco, o endereço completo da porta usa o BC que existe antes de decrementar B; portanto, INI/IND e OUTI/OUTD enviam a primeira transferência ao BC original, e as próximas repetições usam o novo BC.
+
+Os registros MEMPTR/WZ têm regras específicas: INI/IND deixam WZ em BC original +1/-1; OUTI/OUTD usam BC depois do decremento de B +1/-1. CPIR/CPDR que repetem deixam WZ relativo ao PC retomado; as variantes que terminam preservam a regra de CPI/CPD. Essas regras foram adicionadas à implementação, mas ainda dependem de diagnóstico e comparação com uma implementação de referência. O executor ainda agrupa cada instrução ou repetição completa em um único `step()`; o comportamento M-cycle, a interrupção aceita entre iterações e a precisão temporal de cada ciclo estão pendentes.
+
+### Testes e limites
+
+`Z80ALUTests.lua` percorre os 256 valores e ambos os estados de carry para cada operação de rotate/shift CB, todos os bits BIT e helpers RES/SET. `Z80CPUTests.lua` percorre os 256 opcodes CB e verifica valores, flags, PC, R e ciclos, e inclui casos para ADC/SBC HL, cargas de pares, NEG, RETN, I/R, RRD/RLD, LDIR/LDD, CPIR, INI/INIR/IND e OUTI/OUTD/OTIR. Os testes são escritos, mas ainda não executados num runtime Luau/Roblox Studio nesta sessão.
+
+Prefixos DD/FD, os opcodes ED restantes e operações M-cycle ainda são lacunas críticas para compatibilidade com jogos reais. A presença de todos os códigos CB no decoder não significa validação integral de timing, MEMPTR ou comportamento de todos os clones Z80.
