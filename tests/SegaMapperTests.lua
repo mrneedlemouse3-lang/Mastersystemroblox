@@ -67,12 +67,16 @@ local function run()
         })
         expectEqual(sramMapper:getCartridgeRAMSize(), 0x8000,
             "configured cartridge SRAM capacity")
+        expectEqual(sramMapper:getSnapshot().cartridgeRAMSize, 0x8000,
+            "mapper snapshot reports SRAM capacity")
         expectEqual(sramMapper:read(0x8000), 2,
             "slot 2 remains ROM until SRAM enable bit is set")
 
         sramMapper:write(0xFFFC, 0x08)
         expectEqual(sramMapper:read(0x8000), 0xEE,
             "bit 3 maps SRAM bank zero over slot 2")
+        expectEqual(sramMapper:getSnapshot().slot2RAMEnabled, true,
+            "mapper snapshot reports slot 2 SRAM overlay")
         expectEqual(sramMapper:write(0x8000, 0xA5), true,
             "write SRAM bank zero")
         expectEqual(sramMapper:read(0x8000), 0xA5,
