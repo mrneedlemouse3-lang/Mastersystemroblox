@@ -5,9 +5,9 @@
     16 KiB VRAM, 32-byte CRAM, registers 0-10, the two-byte control latch,
     VRAM read-ahead, command modes and status/interrupt flags.
 
-    Mode 4 background and sprite rendering are provided for the standard
-    192-line mode. Scanline timing and automatic frame interrupt generation
-    remain separate hardware stages.
+    Mode 4 background/sprite rendering and an aggregate NTSC/PAL scanline
+    clock are provided. VINT/HINT are generated at rounded T-state offsets;
+    exact HCounter, wait states and M-cycle interrupt acceptance remain pending.
 ]]
 local VDP = {}
 VDP.__index = VDP
