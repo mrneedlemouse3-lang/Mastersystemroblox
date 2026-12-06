@@ -737,7 +737,7 @@ local function run()
         expectEqual(cpu:step(), 9, "LD R,A T-states")
         expectEqual(registers:get8("R"), 0xAB, "LD R,A result")
         expectEqual(cpu:step(), 9, "LD A,R T-states")
-        expectEqual(registers:get8("A"), 0xAF,
+        expectEqual(registers:get8("A"), 0xAD,
             "LD A,R sees refresh increments from its ED/opcode fetch")
         expectEqual(registers:get8("F"), 0xAD,
             "LD A,R flags follow IFF2 and preserve carry")
@@ -760,7 +760,7 @@ local function run()
         expectEqual(cpu:step(), 18, "RLD T-states")
         expectEqual(registers:get8("A"), 0x12, "RLD accumulator result")
         expectEqual(memory[0xC100], 0x34, "RLD memory result")
-        expectEqual(registers:get8("F"), 0x01, "RLD flags")
+        expectEqual(registers:get8("F"), 0x05, "RLD flags")
     end
 
     -- ED 77 and ED 7F are documented two-byte NOP aliases.
