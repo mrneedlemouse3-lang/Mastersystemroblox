@@ -9,6 +9,7 @@ Responsável pela emulação determinística do Master System.
 - Bus.lua: barramento de memória separado do espaço de I/O, que encaminha leituras da janela de cartucho e da RAM do sistema. Escritas nos registradores do mapper também permanecem visíveis na RAM espelhada.
 - IOPortBus.lua: espaço de I/O Z80 de 16 bits, com registro de handlers pelos 8 bits inferiores, leitura open-bus configurável e callbacks que recebem o endereço completo.
 - VDP.lua: estado CPU-visível inicial do VDP SMS: 16 KiB VRAM, 32 bytes CRAM, registradores R0-R10, protocolo de controle em dois bytes, buffer de leitura e status/linha de interrupção de frame.
+- Machine.lua: instancia CPU, RAM, mapper/cartucho, barramento de memória, portas de I/O e VDP; avança o VDP pelo número de T-states de cada instrução executada e sincroniza a linha INT na fronteira de instrução.
 - Z80Registers.lua: pares primários/alternativos, IX/IY, SP/PC/WZ, I/R e estado IFF1/IFF2/IM.
 - Z80ALU.lua: helpers puros de 8 bits para aritmética, comparação e lógica, retornando resultado e flags.
 - Z80CPU.lua: executor incremental de instruções base e de uma fatia do grupo ED, usando register file, ULA, barramento de memória e I/O opcional.
@@ -89,7 +90,7 @@ Ainda faltam modos de 224/240 linhas, timing HCounter/ciclo-a-ciclo, wait states
 
 ## Testes
 
-VDPTests cobre VRAM/CRAM, protocolo de portas, status/IRQ, escrita via CPU, renderização de fundo Mode 4 e sprites: SAT/terminador, 8×8 e 8×16, zoom, shift, limite de oito, overflow, colisão e composição por prioridade. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
+MachineTests cobre a montagem do console completo, CPU escrevendo no VDP pelas portas reais, sincronização do clock CPU/VDP, reset de componentes, perfil PAL/SMS1 e VINT chegando à CPU. VDPTests cobre VRAM/CRAM, protocolo de portas, status/IRQ, escrita via CPU, renderização de fundo Mode 4 e sprites: SAT/terminador, 8×8 e 8×16, zoom, shift, limite de oito, overflow, colisão e composição por prioridade. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
 
 ## Componentes planejados
 
@@ -102,3 +103,15 @@ VDPTests cobre VRAM/CRAM, protocolo de portas, status/IRQ, escrita via CPU, rend
 Regra: este módulo não deve depender de Players, Workspace ou UI. Expor interfaces explícitas para entrada, vídeo e áudio.
 
 Nenhum componente de hardware é considerado completo até possuir testes de instruções/flags/ciclos e testes de integração.
+
+## Máquina SMS integrada
+
+`Machine.new(romBytes, options)` cria uma instância independente do console com RAM, mapper Sega, barramento de memória, barramento de I/O, VDP e CPU Z80. Opções atuais: `region = "ntsc" | "pal"`, `hardwareProfile = "sms1" | "sms2"`, `ramFillValue`, `unmappedIOValue` e estado inicial opcional em `cpuState`.
+
+- `step()` executa uma instrução Z80 completa ou acknowledge de interrupção, avança o VDP pelo mesmo total agregado de T-states e sincroniza a linha INT.
+- `runFor(tStateBudget)` executa instruções inteiras até atingir ou ultrapassar o orçamento, avançando CPU e VDP em conjunto.
+- `reset(cpuState?)` restaura CPU, VDP, mapper, RAM e relógio sem perder o mapeamento das portas de I/O.
+- `getVideoFrame()` retorna o frame de índices de paleta Mode 4 e a máscara de prioridade, sem dependência de EditableImage/Color3.
+- `getSnapshot()` fornece relógios, registradores e estado do vídeo para diagnóstico.
+
+A máquina integra os dispositivos, mas a temporização continua instrução-granular: o VDP avança após cada instrução inteira, então uma linha/IRQ pode ser percebida pela CPU na próxima fronteira de instrução. Ainda não há espera de barramento, callback de M-cycle, clock de PSG, entrada de controles, memory control ports ou apresentação em Roblox.
