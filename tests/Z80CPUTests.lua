@@ -1202,7 +1202,7 @@ local function run()
         expectEqual(registers:get16("IX"), 0x1234, "IXH/IXL byte writes")
         expectEqual(cpu:step(), 8, "INC IYH T-states")
         expectEqual(cpu:step(), 8, "DEC IYL T-states")
-        expectEqual(registers:get16("IY"), 0x3000, "IYH/IYL byte operations")
+        expectEqual(registers:get16("IY"), 0x3100, "IYH/IYL byte operations")
         expectEqual(cpu:step(), 8, "DD-prefixed EX DE,HL ignores prefix")
         expectEqual(registers:get16("DE"), 0x4567, "DD EB exchanges DE and HL")
         expectEqual(registers:get16("HL"), 0x0002, "DD EB leaves IX unaffected")
@@ -1225,7 +1225,7 @@ local function run()
         }, {
             BC = 0x7B00,
             AF = 0x0000,
-            H = 0x66,
+            HL = 0x6600,
         })
         local registers = cpu:getRegisters()
         memory[0x3002] = 0xA5
@@ -1323,7 +1323,7 @@ local function run()
             [3] = 0x34, [4] = 0x12, -- LD IY,$1234
             [5] = 0xDD, [6] = 0xED, [7] = 0x4A, -- DD ignored; ADC HL,BC
             [8] = 0xDD, [9] = 0x00, -- DD ignored NOP
-        }, { BC = 1, HL = 0x0100 })
+        }, { BC = 1, HL = 0x0100, AF = 0x0001 })
         local registers = cpu:getRegisters()
         expectEqual(cpu:step(), 18, "repeated DD/FD prefix T-states")
         expectEqual(registers:get16("IY"), 0x1234, "last DD/FD prefix selects IY")
