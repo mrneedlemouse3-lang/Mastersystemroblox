@@ -6,8 +6,9 @@
     DD/FD indexed IX/IY subset. Each step executes one complete instruction
     and returns aggregate T-states; it does not interleave individual M-cycles.
 
-    Not implemented here: the remaining ED/DD/FD instruction cases,
-    machine-cycle callbacks, memory wait states or Q-latch behavior.
+    Not implemented here: the remaining DD/FD indexed cases, machine-cycle
+    callbacks, memory wait states or Q-latch behavior. All 256 ED secondary
+    opcode values are decoded for the NMOS profile, including reserved NOPs.
     Unsupported opcodes fail loudly instead of silently acting as NOP.
 ]]
 local Z80CPU = {}
