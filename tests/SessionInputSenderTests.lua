@@ -194,7 +194,7 @@ local function run()
 
     -- A newer controller_reset snapshot updates confirmed state even while a
     -- later optimistic input is pending. The rejected request then discards it.
-    sent, sequence = sender:setButton("Up", true)
+    sent, sequence = sender:setButton("Button1", true)
     expectEqual(sent, true, "sender can queue a later press")
     expectEqual(sequence, 2, "pending press retains monotonic sequence")
     expectEqual(sender:getSnapshot().pendingInputCount, 1,
@@ -207,7 +207,7 @@ local function run()
         eventType = "controller_reset",
         snapshot = resetSnapshot,
     }, resetSnapshot), true, "controller reset snapshot is applied")
-    expectEqual(sender:getSnapshot().inputState.Up, true,
+    expectEqual(sender:getSnapshot().inputState.Button1, true,
         "unconfirmed press stays optimistic until request rejection")
     rejected, rejectionReason = sender:handleRequestResult(
         "input", false, "not_allowed_to_control_from_here"
@@ -215,9 +215,9 @@ local function run()
     expectEqual(rejected, false, "controller reset rejection is surfaced")
     expectEqual(sender:getSnapshot().pendingInputCount, 0,
         "rejection clears pending input transitions")
-    expectEqual(sender:getSnapshot().inputState.Up, false,
+    expectEqual(sender:getSnapshot().inputState.Button1, false,
         "rejection returns to the server-confirmed released state")
-    sent, sequence = sender:setButton("Up", true)
+    sent, sequence = sender:setButton("Button1", true)
     expectEqual(sent, true, "sender can retry after the reset")
     expectEqual(sequence, 3, "retry skips rather than reuses rejected sequence")
 
