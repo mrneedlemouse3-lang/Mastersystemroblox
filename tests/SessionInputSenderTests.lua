@@ -228,7 +228,7 @@ local function run()
         "earlier pending transition remains optimistic")
     expectEqual(sender:getSnapshot().inputState.Button2, true,
         "latest pending transition remains optimistic")
-    rejected, rejectionReason = sender:handleRequestResult(
+    local rejected, rejectionReason = sender:handleRequestResult(
         "input", false, {
             reason = "not_allowed_to_control_from_here",
             inputEpoch = 50,
