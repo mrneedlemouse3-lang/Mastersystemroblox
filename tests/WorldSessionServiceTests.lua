@@ -233,6 +233,24 @@ local function run()
     expectEqual(snapshot.p2InputState.Button1, true,
         "P2 input is forwarded to the session state")
 
+    -- Losing proximity while holding a button must broadcast a neutralized
+    -- snapshot, otherwise every local Machine can keep that button stuck.
+    houses["house-one"].access[player2.UserId] = false
+    remotes.SubmitInput:fireServer(
+        player2, "house-one", p2InputEpoch, 1, "Left", true
+    )
+    snapshot = service.sessionManager:getSnapshot("house-one")
+    expectEqual(snapshot.p2InputState.Button1, false,
+        "leaving the house releases previously held P2 buttons")
+    expectEqual(snapshot.p2InputState.Left, false,
+        "denied input is not applied while out of range")
+    update = lastDelivery(remotes.SessionUpdate, player2)
+    expectEqual(update.arguments[2].eventType, "controller_reset",
+        "proximity loss broadcasts a controller reset")
+    expectEqual(update.arguments[3].p2InputState.Button1, false,
+        "controller reset snapshot contains released buttons")
+    houses["house-one"].access[player2.UserId] = true
+
     remotes.SubmitInput:fireServer(
         spectator, "house-one", p2InputEpoch, 1, "Button1", false
     )
