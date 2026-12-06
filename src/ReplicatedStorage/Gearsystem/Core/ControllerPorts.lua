@@ -41,7 +41,12 @@ local function clearPressed(value, mask, pressed)
     return value
 end
 
-function ControllerPorts.new()
+function ControllerPorts.new(memoryControl)
+    if memoryControl ~= nil then
+        assert(type(memoryControl) == "table"
+            and type(memoryControl.isControllerIOEnabled) == "function",
+            "Memory control must implement isControllerIOEnabled()")
+    end
     local self = setmetatable({}, ControllerPorts)
     self.players = {
         { up = false, down = false, left = false, right = false,
@@ -51,6 +56,7 @@ function ControllerPorts.new()
     }
     -- All four TR/TH pins default to input; output levels default high.
     self.controlRegister = 0xFF
+    self.memoryControl = memoryControl
     return self
 end
 
@@ -86,14 +92,26 @@ function ControllerPorts:clearButtons(player)
     end
 end
 
+function ControllerPorts:isEnabled()
+    return self.memoryControl == nil
+        or self.memoryControl:isControllerIOEnabled()
+end
+
 function ControllerPorts:writeControl(value)
     assert(type(value) == "number" and value % 1 == 0
         and value >= 0 and value <= 0xFF,
         "Controller control value must be an integer from 0 to 255")
+    if not self:isEnabled() then
+        return false
+    end
     self.controlRegister = value
+    return true
 end
 
 function ControllerPorts:readPortDC()
+    if not self:isEnabled() then
+        return 0xFF
+    end
     local value = 0xFF
     local playerOne = self.players[1]
     local playerTwo = self.players[2]
@@ -110,6 +128,9 @@ function ControllerPorts:readPortDC()
 end
 
 function ControllerPorts:readPortDD()
+    if not self:isEnabled() then
+        return 0xFF
+    end
     local value = 0xFF
     local playerTwo = self.players[2]
 
