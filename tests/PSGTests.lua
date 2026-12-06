@@ -28,6 +28,8 @@ local function run()
         psg:write(0x0F)
         expectEqual(psg:getSnapshot().toneRegisters[1], 0x0FE,
             "tone high six bits complete frequency")
+        expectEqual(psg:getSnapshot().toneCounters[1], 0,
+            "frequency writes preserve the live countdown")
         expectEqual(psg:getSnapshot().latchedChannel, 0,
             "data byte retains the selected channel")
         expectEqual(psg:getSnapshot().latchedVolume, false,
@@ -70,7 +72,7 @@ local function run()
     end
 
     -- One PSG internal clock occurs per 16 CPU T-states. SMS dividers 0/1
-    -- hold a positive output; divider 2 toggles once per two PSG clocks.
+    -- hold a positive output; divider writes do not restart the live counter.
     do
         local psg = PSG.new()
         psg:write(0x90) -- channel 0 maximum volume
@@ -82,17 +84,17 @@ local function run()
             "mono mix includes constant positive channel output")
 
         psg:write(0x82) -- channel 0 tone divider = 2
-        psg:advanceTStates(31)
+        psg:advanceTStates(15)
         expectEqual(psg:getChannelOutput(0), true,
-            "tone waits for two PSG clocks")
+            "tone does not clock before divide-by-16 boundary")
         psg:advanceTStates(1)
         expectEqual(psg:getChannelOutput(0), false,
-            "tone toggles after the second PSG clock")
-        expectNear(psg:getMonoSample(), -0.25, 0.000001,
-            "mono mix includes negative channel output")
+            "zero live counter expires on first PSG clock")
         psg:advanceTStates(32)
         expectEqual(psg:getChannelOutput(0), true,
-            "tone completes the square-wave period")
+            "reloaded divider two expires after two further PSG clocks")
+        expectNear(psg:getMonoSample(), 0.25, 0.000001,
+            "mono mix includes positive channel output after reload")
     end
 
     -- NTSC and PAL use distinct master clocks for sample-rate conversion.
