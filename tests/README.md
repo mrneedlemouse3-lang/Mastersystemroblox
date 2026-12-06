@@ -29,7 +29,7 @@ O executor chama MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, Z80ALUT
 - Barramento de I/O: mapeamento individual de portas, endereços de 16 bits, callbacks de leitura/escrita, open-bus configurável, duplicação e remoção de mapeamentos.
 - ULA Z80 de 8 bits: ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC, DEC, DAA e rotações do acumulador RLCA/RRCA/RLA/RRA; verifica resultado, flags S/Z/Y/H/X/PV/N/C, carry preservado e casos de overflow/half-carry. A suíte percorre exaustivamente os pares de operandos de 8 bits para ADD/SUB, os 256 valores de A e combinações N/H/C para DAA, e os quatro tipos de rotação com ambos os valores de carry.
 - Registradores Z80: pares primários/alternativos, bytes altos/baixos, IX/IY/WZ, EX AF, EXX, contador R, IFF1/IFF2, IM 0/1/2, reset e snapshot.
-- Executor Z80: instruções básicas de LD, ALU, INC/DEC, ADD HL,rr, saltos, chamadas/retornos, stack, RST, HALT, DI/EI, DAA, RLCA/RRCA/RLA/RRA, IN/OUT imediatos e ED (C), IM 0/1/2 e ciclos T agregados. Inclui teste de opcodes não implementados falhando explicitamente.
+- Executor Z80: instruções básicas de LD, ALU, INC/DEC, ADD HL,rr, saltos, chamadas/retornos, stack, RST, HALT, DI/EI, DAA, RLCA/RRCA/RLA/RRA, IN/OUT imediatos, ED IN/OUT (C) e instruções IM 0/1/2 e ciclos T agregados. Inclui teste de opcodes não implementados falhando explicitamente.
 
 ## Critério de aprovação
 
