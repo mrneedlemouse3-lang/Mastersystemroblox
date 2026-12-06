@@ -280,9 +280,10 @@ function Z80CPU:_applyALU(group, operand)
     end
 end
 
-function Z80CPU:_addHL(operand)
+function Z80CPU:_addHL(operand, destinationPair)
     local registers = self.registers
-    local hl = registers:get16("HL")
+    destinationPair = destinationPair or "HL"
+    local hl = registers:get16(destinationPair)
     local raw = hl + operand
     local result = wrap16(raw)
     local oldFlags = registers:get8("F")
@@ -299,8 +300,9 @@ function Z80CPU:_addHL(operand)
     if hasFlag(high, 0x08) then flags = bit32.bor(flags, FLAG.X) end
     if hasFlag(high, 0x20) then flags = bit32.bor(flags, FLAG.Y) end
 
-    registers:set16("HL", result)
+    registers:set16(destinationPair, result)
     registers:set8("F", flags)
+    registers:set16("WZ", wrap16(hl + 1))
 end
 
 function Z80CPU:_relativeJump(displacement)
@@ -743,6 +745,244 @@ function Z80CPU:_executeED(prefixAddress)
     unsupported(extendedOpcode, prefixAddress)
 end
 
+function Z80CPU:_executeIndexCB(indexName)
+    local registers = self.registers
+    local displacement = self:_fetchByte()
+    if displacement >= 0x80 then
+        displacement = displacement - 0x100
+    end
+    local address = wrap16(registers:get16(indexName) + displacement)
+    local cbOpcode = self:_fetchByte() -- final DDCB/FDCB opcode is not an M1 fetch
+    local group = math.floor(cbOpcode / 0x40)
+    local operation = math.floor(cbOpcode / 8) % 8
+    local registerCode = cbOpcode % 8
+    local value = self.bus:read(address)
+    registers:set16("WZ", address)
+
+    if group == 0 then
+        local result, flags = Z80ALU.rotateShift(
+            value, registers:get8("F"), CB_ROTATIONS[operation + 1]
+        )
+        self.bus:write(address, result)
+        if registerCode ~= 6 then
+            registers:set8(BYTE_REGISTERS[registerCode + 1], result)
+        end
+        registers:set8("F", flags)
+    elseif group == 1 then
+        local _, flags = Z80ALU.testBit(
+            value,
+            operation,
+            registers:get8("F"),
+            math.floor(address / 0x100)
+        )
+        registers:set8("F", flags)
+    elseif group == 2 then
+        local result = Z80ALU.resetBit(value, operation)
+        self.bus:write(address, result)
+        if registerCode ~= 6 then
+            registers:set8(BYTE_REGISTERS[registerCode + 1], result)
+        end
+    else
+        local result = Z80ALU.setBit(value, operation)
+        self.bus:write(address, result)
+        if registerCode ~= 6 then
+            registers:set8(BYTE_REGISTERS[registerCode + 1], result)
+        end
+    end
+
+    return group == 1 and 20 or 23
+end
+
+function Z80CPU:_executeIndex(indexName, prefixAddress)
+    local opcode, opcodeAddress = self:_fetchOpcode()
+    local registers = self.registers
+
+    -- The most recent DD/FD prefix selects IX/IY when prefixes are repeated.
+    if opcode == 0xDD then
+        return self:_executeIndex("IX", prefixAddress) + 4
+    elseif opcode == 0xFD then
+        return self:_executeIndex("IY", prefixAddress) + 4
+    elseif opcode == 0xED then
+        -- DD/FD is ignored before ED, but its M1 cycle still costs four T.
+        return self:_executeED(opcodeAddress) + 4
+    elseif opcode == 0xCB then
+        return self:_executeIndexCB(indexName)
+    end
+
+    local highName = indexName .. "H"
+    local lowName = indexName .. "L"
+
+    local function registerName(code, memoryTransfer)
+        if code == 6 then
+            return false
+        elseif code == 4 then
+            return memoryTransfer and "H" or highName
+        elseif code == 5 then
+            return memoryTransfer and "L" or lowName
+        end
+        return BYTE_REGISTERS[code + 1]
+    end
+
+    local function readRegister(code, memoryAddress, memoryTransfer)
+        if code == 6 then
+            return self.bus:read(memoryAddress)
+        end
+        return registers:get8(registerName(code, memoryTransfer))
+    end
+
+    local function writeRegister(code, value, memoryAddress, memoryTransfer)
+        if code == 6 then
+            self.bus:write(memoryAddress, value)
+        else
+            registers:set8(registerName(code, memoryTransfer), value)
+        end
+    end
+
+    local function indexedAddress()
+        local displacement = self:_fetchByte()
+        if displacement >= 0x80 then
+            displacement = displacement - 0x100
+        end
+        local address = wrap16(registers:get16(indexName) + displacement)
+        registers:set16("WZ", address)
+        return address
+    end
+
+    local function indexPairName(pairIndex)
+        return pairIndex == 2 and indexName or PAIR_REGISTERS[pairIndex + 1]
+    end
+
+    -- LD IX/IY,nn; INC/DEC IX/IY; ADD IX/IY,rr.
+    if opcode == 0x21 then
+        registers:set16(indexName, self:_fetchWord())
+        return 14
+    elseif opcode == 0x23 or opcode == 0x2B then
+        local delta = opcode == 0x23 and 1 or -1
+        registers:set16(indexName, wrap16(registers:get16(indexName) + delta))
+        return 10
+    elseif opcode <= 0x39 and opcode % 0x10 == 0x09 then
+        local pairIndex = math.floor(opcode / 0x10)
+        self:_addHL(registers:get16(indexPairName(pairIndex)), indexName)
+        return 15
+    end
+
+    -- LD (nn),IX/IY and LD IX/IY,(nn).
+    if opcode == 0x22 then
+        local address = self:_fetchWord()
+        self:_writeWord(address, registers:get16(indexName))
+        registers:set16("WZ", wrap16(address + 1))
+        return 20
+    elseif opcode == 0x2A then
+        local address = self:_fetchWord()
+        registers:set16(indexName, self:_readWord(address))
+        registers:set16("WZ", wrap16(address + 1))
+        return 20
+    end
+
+    -- Indexed stack and control-flow forms.
+    if opcode == 0xE1 then
+        registers:set16(indexName, self:_popWord())
+        return 14
+    elseif opcode == 0xE5 then
+        self:_pushWord(registers:get16(indexName))
+        return 15
+    elseif opcode == 0xE3 then
+        local stackAddress = registers:get16("SP")
+        local oldIndex = registers:get16(indexName)
+        local replacement = self:_readWord(stackAddress)
+        self:_writeWord(stackAddress, oldIndex)
+        registers:set16(indexName, replacement)
+        registers:set16("WZ", replacement)
+        return 23
+    elseif opcode == 0xE9 then
+        local address = registers:get16(indexName)
+        registers:set16("PC", address)
+        registers:set16("WZ", address)
+        return 8
+    elseif opcode == 0xF9 then
+        registers:set16("SP", registers:get16(indexName))
+        return 10
+    end
+
+    -- LD r,r' / HALT with index high/low substitution. When (IX+d) or
+    -- (IY+d) participates, H and L in the other operand remain ordinary H/L.
+    if opcode >= 0x40 and opcode <= 0x7F then
+        if opcode == 0x76 then
+            self.halted = true
+            return 8
+        end
+        local destination = math.floor(opcode / 8) % 8
+        local source = opcode % 8
+        local memoryTransfer = destination == 6 or source == 6
+        local address = memoryTransfer and indexedAddress() or nil
+        local value = readRegister(source, address, memoryTransfer)
+        writeRegister(destination, value, address, memoryTransfer)
+        return memoryTransfer and 19 or 8
+    end
+
+    -- ALU A,r, including (IX+d)/(IY+d).
+    if opcode >= 0x80 and opcode <= 0xBF then
+        local source = opcode % 8
+        if source == 6 then
+            local address = indexedAddress()
+            self:_applyALU(math.floor((opcode - 0x80) / 8), self.bus:read(address))
+            return 19
+        end
+        self:_applyALU(
+            math.floor((opcode - 0x80) / 8),
+            readRegister(source, nil, false)
+        )
+        return 8
+    end
+
+    -- LD r,n and LD (IX+d),n. The displacement byte precedes the immediate.
+    if opcode >= 0x06 and opcode <= 0x3E and opcode % 8 == 6 then
+        local destination = math.floor(opcode / 8) % 8
+        if destination == 6 then
+            local address = indexedAddress()
+            local value = self:_fetchByte()
+            self.bus:write(address, value)
+            return 19
+        end
+        local value = self:_fetchByte()
+        registers:set8(registerName(destination, false), value)
+        return 11
+    end
+
+    -- INC/DEC byte registers and (IX+d)/(IY+d).
+    if opcode >= 0x04 and opcode <= 0x3D
+        and (opcode % 8 == 4 or opcode % 8 == 5) then
+        local destination = math.floor(opcode / 8) % 8
+        local increment = opcode % 8 == 4
+        if destination == 6 then
+            local address = indexedAddress()
+            local oldValue = self.bus:read(address)
+            local result, flags = increment
+                and Z80ALU.increment8(oldValue, registers:get8("F"))
+                or Z80ALU.decrement8(oldValue, registers:get8("F"))
+            self.bus:write(address, result)
+            registers:set8("F", flags)
+            return 23
+        end
+        local name = registerName(destination, false)
+        local oldValue = registers:get8(name)
+        local result, flags
+        if increment then
+            result, flags = Z80ALU.increment8(oldValue, registers:get8("F"))
+        else
+            result, flags = Z80ALU.decrement8(oldValue, registers:get8("F"))
+        end
+        registers:set8(name, result)
+        registers:set8("F", flags)
+        return 8
+    end
+
+    -- All other base instructions ignore DD/FD but still consume its M1 cycle.
+    -- Any HL-sensitive base forms are handled above to avoid silently operating
+    -- on HL where IX/IY should be selected.
+    return self:_execute(opcode, opcodeAddress) + 4
+end
+
 function Z80CPU:_execute(opcode, opcodeAddress)
     local registers = self.registers
 
@@ -751,6 +991,10 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         return self:_executeCB()
     elseif opcode == 0xED then
         return self:_executeED(opcodeAddress)
+    elseif opcode == 0xDD then
+        return self:_executeIndex("IX", opcodeAddress)
+    elseif opcode == 0xFD then
+        return self:_executeIndex("IY", opcodeAddress)
     end
 
     -- NOP
