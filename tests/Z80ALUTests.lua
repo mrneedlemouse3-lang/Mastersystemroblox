@@ -156,6 +156,84 @@ local function run()
     result, flags = ALU.or8(0x10, 0x08)
     expectEqual(result, 0x18, "OR result")
     expectEqual(flags, bit32.bor(F.X, F.PV), "OR flags")
+
+    -- DAA is checked exhaustively for every accumulator and N/H/C input
+    -- combination, using the documented correction decision independently.
+    for value = 0, 0xFF do
+        for control = 0, 7 do
+            local previousFlags = 0
+            if bit32.band(control, 0x01) ~= 0 then previousFlags = bit32.bor(previousFlags, F.N) end
+            if bit32.band(control, 0x02) ~= 0 then previousFlags = bit32.bor(previousFlags, F.H) end
+            if bit32.band(control, 0x04) ~= 0 then previousFlags = bit32.bor(previousFlags, F.C) end
+
+            local subtract = bit32.band(previousFlags, F.N) ~= 0
+            local half = bit32.band(previousFlags, F.H) ~= 0
+            local carry = bit32.band(previousFlags, F.C) ~= 0
+            local correction = 0
+            if subtract then
+                if half then correction = correction + 0x06 end
+                if carry then correction = correction + 0x60 end
+            else
+                if half or value % 0x10 > 9 then correction = correction + 0x06 end
+                if carry or value > 0x99 then
+                    correction = correction + 0x60
+                    carry = true
+                end
+            end
+
+            local expected = subtract
+                and ((value - correction) % 0x100)
+                or ((value + correction) % 0x100)
+            local expectedFlags = resultFlags(expected)
+            if subtract then expectedFlags = bit32.bor(expectedFlags, F.N) end
+            if bit32.band(value, F.H) ~= bit32.band(expected, F.H) then
+                expectedFlags = bit32.bor(expectedFlags, F.H)
+            end
+            if evenParity(expected) then expectedFlags = bit32.bor(expectedFlags, F.PV) end
+            if carry then expectedFlags = bit32.bor(expectedFlags, F.C) end
+
+            local actual, actualFlags = ALU.decimalAdjust(value, previousFlags)
+            expectEqual(actual, expected, "DAA result")
+            expectEqual(actualFlags, expectedFlags, "DAA flags")
+        end
+    end
+
+    -- All accumulator rotates are checked for every byte and both carry inputs.
+    for value = 0, 0xFF do
+        for carry = 0, 1 do
+            local previousFlags = bit32.bor(F.S, F.Z, F.PV, F.H, F.N)
+            if carry == 1 then previousFlags = bit32.bor(previousFlags, F.C) end
+            for _, operation in ipairs({ "RLCA", "RRCA", "RLA", "RRA" }) do
+                local carryIn = carry
+                local carryOut
+                local expected
+                if operation == "RLCA" then
+                    carryOut = math.floor(value / 0x80)
+                    expected = (value * 2 + carryOut) % 0x100
+                elseif operation == "RRCA" then
+                    carryOut = value % 2
+                    expected = math.floor(value / 2) + carryOut * 0x80
+                elseif operation == "RLA" then
+                    carryOut = math.floor(value / 0x80)
+                    expected = (value * 2 + carryIn) % 0x100
+                else
+                    carryOut = value % 2
+                    expected = math.floor(value / 2) + carryIn * 0x80
+                end
+
+                local expectedFlags = bit32.bor(
+                    bit32.band(previousFlags, bit32.bor(F.S, F.Z, F.PV)),
+                    bit32.band(expected, bit32.bor(F.X, F.Y))
+                )
+                if carryOut ~= 0 then expectedFlags = bit32.bor(expectedFlags, F.C) end
+
+                local actual, actualFlags = ALU.rotateAccumulator(value, previousFlags, operation)
+                expectEqual(actual, expected, operation .. " result")
+                expectEqual(actualFlags, expectedFlags, operation .. " flags")
+            end
+        end
+    end
+
     return true
 end
 
