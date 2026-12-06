@@ -69,23 +69,40 @@ local function run()
         expectEqual(state.noiseLfsr, 0x8000, "noise data write resets LFSR")
     end
 
-    -- One PSG internal clock occurs per 16 CPU T-states. A divider of one
-    -- toggles at that rate, yielding a full square-wave period of 32 T-states.
+    -- One PSG internal clock occurs per 16 CPU T-states. SMS dividers 0/1
+    -- hold a positive output; divider 2 toggles once per two PSG clocks.
     do
         local psg = PSG.new()
         psg:write(0x90) -- channel 0 maximum volume
-        psg:write(0x81) -- channel 0 tone divider = 1
-        psg:advanceTStates(15)
-        expectEqual(psg:getChannelOutput(0), false,
-            "tone does not clock before divide-by-16 boundary")
-        psg:advanceTStates(1)
+        psg:write(0x81) -- channel 0 tone divider = 1 (constant high)
+        psg:advanceTStates(512)
         expectEqual(psg:getChannelOutput(0), true,
-            "tone toggles on first PSG clock")
+            "tone divider one holds the SMS output high")
         expectNear(psg:getMonoSample(), 0.25, 0.000001,
-            "mono mix includes positive channel output")
-        psg:advanceTStates(16)
+            "mono mix includes constant positive channel output")
+
+        psg:write(0x82) -- channel 0 tone divider = 2
+        psg:advanceTStates(31)
+        expectEqual(psg:getChannelOutput(0), true,
+            "tone waits for two PSG clocks")
+        psg:advanceTStates(1)
         expectEqual(psg:getChannelOutput(0), false,
-            "tone toggles on next divider expiration")
+            "tone toggles after the second PSG clock")
+        expectNear(psg:getMonoSample(), -0.25, 0.000001,
+            "mono mix includes negative channel output")
+        psg:advanceTStates(32)
+        expectEqual(psg:getChannelOutput(0), true,
+            "tone completes the square-wave period")
+    end
+
+    -- NTSC and PAL use distinct master clocks for sample-rate conversion.
+    do
+        local ntsc = PSG.new()
+        local pal = PSG.new({ region = "pal" })
+        expectEqual(ntsc:getSnapshot().inputClockHz, 3579545,
+            "NTSC PSG input clock")
+        expectEqual(pal:getSnapshot().inputClockHz, 3546893,
+            "PAL PSG input clock")
     end
 
     -- SMS white-noise feedback taps are bits 0 and 3 of a 16-bit LFSR.
