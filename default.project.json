@@ -1,0 +1,23 @@
+{
+  "name": "GearsystemForRoblox",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Gearsystem": {
+        "$path": "src/ReplicatedStorage/Gearsystem"
+      }
+    },
+    "ServerScriptService": {
+      "Gearsystem": {
+        "$path": "src/ServerScriptService/Gearsystem"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Gearsystem": {
+          "$path": "src/StarterPlayer/StarterPlayerScripts/Gearsystem"
+        }
+      }
+    }
+  }
+}
