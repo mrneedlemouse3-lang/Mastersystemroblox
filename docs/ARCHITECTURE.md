@@ -26,15 +26,26 @@ Construir uma implementação Luau de um emulador Sega Master System para Roblox
 - $E000-$FFFF: espelho da RAM do sistema.
 - $FFFC-$FFFF: registradores de controle do mapper; escritas também ficam armazenadas na RAM espelhada e leituras retornam o valor da RAM.
 
-O contrato atual é dividido em três módulos sem dependência de serviços Roblox:
+O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 
 - Memory.lua implementa apenas a RAM de trabalho e seu espelhamento.
-- SegaMapper.lua implementa seleção de bancos ROM de 16 KiB e retém o byte escrito em $FFFC.
+- SegaMapper.lua implementa seleção de bancos ROM de 16 KiB.
 - Bus.lua encaminha leituras para cartucho ou RAM e encaminha escritas do cartucho; na faixa de RAM, também grava no espelho de memória.
+- Z80ALU.lua implementa operações aritméticas e lógicas puras de 8 bits e devolve as flags ao futuro processador.
 
-### Limitações explícitas
+## CPU Z80: estado do trabalho
 
-Esta é uma primeira camada de acesso à memória, não um subsistema de cartucho completo. A RAM de cartucho e os demais efeitos dos bits de $FFFC, mappers alternativos, portas I/O, BIOS, interrupções e regras específicas de placas ainda não estão implementados. O banco selecionado é reduzido ao número de bancos disponíveis; isso é apropriado para imagens com contagem de bancos em potência de dois, mas precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
+A primeira unidade de execução desenvolvida é a ULA de 8 bits: ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC. Ela calcula S, Z, Y, H, X, P/V, N e C, sem manter registradores internos. Isso mantém a lógica testável e permite que a CPU controle explicitamente A, F, BC, DE, HL e ciclos T.
+
+A implementação ainda não é um processador. Faltam banco de registradores e registradores alternativos, fetch/decode, tabela de opcodes, ciclos T por instrução, operações de 16 bits, rotações/deslocamentos, instruções prefixadas, HALT, INT/NMI, modos de interrupção e temporização das transferências de memória.
+
+## Referência externa
+
+A estrutura de estado do processador, as máscaras de flags e as tabelas de ciclos são estudadas a partir do repositório Gearsystem upstream. O snapshot, links para os arquivos e observações sobre GPL-3.0 estão registrados em docs/GEARSYSTEM_REFERENCE.md. A ULA Luau deste repositório foi escrita como módulo independente; qualquer adaptação futura de código upstream exige revisão de licença e preservação de avisos.
+
+## Limitações explícitas
+
+Esta é uma primeira camada de acesso à memória e uma ULA isolada, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, portas I/O, BIOS, interrupções, CPU e regras específicas de placas ainda não estão implementados. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
 
 ## Regras de engenharia
 
@@ -46,7 +57,7 @@ Esta é uma primeira camada de acesso à memória, não um subsistema de cartuch
 
 ## Estado deste commit
 
-O núcleo agora possui RAM de trabalho, barramento de memória inicial e paginação ROM pelo mapper Sega padrão, além de testes sintéticos para essas funções. Ainda não contém CPU Z80, RAM de cartucho completa, VDP fiel a ciclos, áudio integrado funcional ou compatibilidade comprovada com ROMs reais. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
+O núcleo possui RAM de trabalho, barramento de memória inicial, paginação ROM pelo mapper Sega padrão e uma ULA Z80 parcial de 8 bits, com testes sintéticos/exaustivos escritos para essas unidades. Ainda não contém CPU Z80 completa, RAM de cartucho, VDP fiel a ciclos, áudio integrado funcional ou compatibilidade comprovada com ROMs reais. Os testes ainda precisam ser executados em Luau CLI ou Roblox Studio. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
 
 ## Licenciamento
 
