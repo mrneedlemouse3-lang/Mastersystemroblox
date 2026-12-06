@@ -47,7 +47,7 @@ O subconjunto atual inclui NOP, HALT, LDs básicos, operações de 8 bits, INC/D
 
 ### Limites do executor
 
-Não é uma CPU Z80 completa nem uma emulação ciclo-a-ciclo. Estão pendentes os prefixos CB/ED/DD/FD, 16-bit ADC/SBC, rotações/deslocamentos prefixados, instruções de bloco, I/O, atendimento de INT/NMI, atraso de EI, wait states, callbacks M-cycle, comportamento Q e validação completa de flags/timing. Os opcodes ainda não implementados falham explicitamente. HALT não pode sair do estado de parada até a criação do controlador de interrupções.
+Não é uma CPU Z80 completa nem uma emulação ciclo-a-ciclo. Estão pendentes os prefixos CB/ED/DD/FD, 16-bit ADC/SBC, rotações/deslocamentos prefixados, instruções de bloco, I/O, wait states, callbacks M-cycle, comportamento Q e validação completa de flags/timing. Os opcodes ainda não implementados falham explicitamente. O executor aceita pedidos explícitos de INT/NMI, implementa IM 0/1/2, prioridade NMI, retorno de HALT e atraso de EI; ainda falta ligar os sinais reais do VDP e validar o comportamento ciclo-a-ciclo.
 
 ## Referência externa
 
