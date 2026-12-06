@@ -219,4 +219,120 @@ function CartridgeHeader.inspect(romBytes)
     }
 end
 
+-- BIOS checksum windows documented for the standard Sega mapper.
+-- Offsets are zero-based and end-exclusive. The 16-byte header at $7FF0
+-- is outside the first range, so the stored checksum field is not summed.
+local CHECKSUM_RANGES = {
+    [0x0C] = {
+        { 0x0000, 0x7FF0 },
+    },
+    [0x0E] = {
+        { 0x0000, 0x7FF0 },
+        { 0x8000, 0x20000 },
+    },
+    [0x0F] = {
+        { 0x0000, 0x7FF0 },
+        { 0x8000, 0x20000 },
+    },
+    [0x00] = {
+        { 0x0000, 0x7FF0 },
+        { 0x8000, 0x20000 },
+        { 0x20000, 0x40000 },
+    },
+}
+
+local function copyRanges(ranges)
+    local result = {}
+    for index, range in ipairs(ranges) do
+        result[index] = {
+            startOffset = range[1],
+            endOffset = range[2],
+        }
+    end
+    return result
+end
+
+function CartridgeHeader.verifyChecksum(romBytes, metadata, mapperProfile)
+    assert(type(romBytes) == "table", "ROM must be provided as a byte array")
+    assert(type(metadata) == "table", "Cartridge metadata must be a table")
+
+    local function notChecked(reason)
+        return {
+            status = "not_checked",
+            reason = reason,
+            storedChecksum = metadata.checksum,
+            calculatedChecksum = nil,
+            ranges = {},
+            bytesChecked = 0,
+        }
+    end
+
+    if metadata.headerPresent ~= true then
+        return notChecked("header_missing")
+    end
+    if mapperProfile ~= "sega" then
+        return notChecked("standard_sega_mapper_not_confirmed")
+    end
+    if metadata.headerOffset ~= 0x7FF0 then
+        return notChecked("checksum_header_offset_not_supported")
+    end
+    if metadata.regionCode ~= 0x4 then
+        return notChecked("export_sms_bios_checksum_not_applicable")
+    end
+
+    local ranges = CHECKSUM_RANGES[metadata.checksumRangeCode]
+    if ranges == nil then
+        return notChecked("checksum_range_code_not_supported")
+    end
+
+    local requiredSize = 0
+    local bytesChecked = 0
+    for _, range in ipairs(ranges) do
+        requiredSize = math.max(requiredSize, range[2])
+        bytesChecked = bytesChecked + (range[2] - range[1])
+    end
+    if #romBytes < requiredSize then
+        return {
+            status = "incomplete",
+            reason = "checksum_range_extends_beyond_rom_dump",
+            storedChecksum = metadata.checksum,
+            calculatedChecksum = nil,
+            ranges = copyRanges(ranges),
+            bytesChecked = 0,
+            requiredSizeBytes = requiredSize,
+            actualSizeBytes = #romBytes,
+        }
+    end
+
+    local checksum = 0
+    for _, range in ipairs(ranges) do
+        for offset = range[1], range[2] - 1 do
+            local value = romBytes[offset + 1]
+            assert(
+                type(value) == "number"
+                    and value % 1 == 0
+                    and value >= 0
+                    and value <= 0xFF,
+                string.format(
+                    "ROM byte at checksum offset 0x%X must be an integer from 0 to 255",
+                    offset
+                )
+            )
+            checksum = (checksum + value) % 0x10000
+        end
+    end
+
+    local matches = checksum == metadata.checksum
+    return {
+        status = matches and "verified" or "mismatch",
+        reason = matches and nil or "stored_checksum_differs_from_calculated_value",
+        storedChecksum = metadata.checksum,
+        calculatedChecksum = checksum,
+        ranges = copyRanges(ranges),
+        bytesChecked = bytesChecked,
+        requiredSizeBytes = requiredSize,
+        actualSizeBytes = #romBytes,
+    }
+end
+
 return CartridgeHeader
