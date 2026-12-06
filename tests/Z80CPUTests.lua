@@ -678,6 +678,42 @@ local function run()
             "SBC HL,DE borrow/overflow/half-carry/X/Y flags")
     end
 
+    -- All four 16-bit register-pair selectors are decoded for both ADC and SBC.
+    do
+        local cases = {
+            { 0x4A, 0x0100, "ADC HL,BC" },
+            { 0x5A, 0x0200, "ADC HL,DE" },
+            { 0x6A, 0x1000, "ADC HL,HL" },
+            { 0x7A, 0x0300, "ADC HL,SP" },
+            { 0x42, 0x0100, "SBC HL,BC" },
+            { 0x52, 0x0200, "SBC HL,DE" },
+            { 0x62, 0x1000, "SBC HL,HL" },
+            { 0x72, 0x0300, "SBC HL,SP" },
+        }
+        for _, item in ipairs(cases) do
+            local opcode = item[1]
+            local subtract = opcode % 0x10 == 0x02
+            local initialHL = 0x4000
+            local carry = 1
+            local expected = subtract
+                and (initialHL - item[2] - carry) % 0x10000
+                or (initialHL + item[2] + carry) % 0x10000
+            local cpu = createMachine({
+                [0] = 0xED, [1] = opcode,
+            }, {
+                HL = initialHL,
+                BC = 0x0100,
+                DE = 0x0200,
+                SP = 0x0300,
+                AF = 0x0001,
+            })
+            local registers = cpu:getRegisters()
+            expectEqual(cpu:step(), 15, item[3] .. " T-states")
+            expectEqual(registers:get16("HL"), expected, item[3] .. " pair decode/result")
+            expectEqual(registers:get16("WZ"), 0x4001, item[3] .. " WZ")
+        end
+    end
+
     -- ED pair loads/stores use the normal little-endian memory bus and update WZ.
     do
         local cpu, memory = createMachine({
@@ -992,6 +1028,104 @@ local function run()
         expectEqual(ioBus.values[2], 0x20, "OTIR second output byte")
         expectEqual(registers:get16("BC"), 0x0010, "OTIR finishes after B reaches zero")
         expectEqual(registers:get16("WZ"), 0x0011, "OTIR final MEMPTR")
+    end
+
+    -- LDDR copies backwards and repeats until BC reaches zero.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0xB8,
+            [0x2001] = 0x20, [0x2000] = 0x30,
+        }, { HL = 0x2001, DE = 0x3001, BC = 2, AF = 0x0001, WZ = 0x4567 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 21, "LDDR repeated iteration T-states")
+        expectEqual(memory[0x3001], 0x20, "LDDR first byte")
+        expectEqual(registers:get16("HL"), 0x2000, "LDDR decrements HL")
+        expectEqual(registers:get16("DE"), 0x3000, "LDDR decrements DE")
+        expectEqual(registers:get16("PC"), 0, "LDDR repeats")
+        expectEqual(registers:get16("WZ"), 0x4567, "LDDR leaves MEMPTR unchanged")
+        expectEqual(cpu:step(), 16, "LDDR final iteration T-states")
+        expectEqual(memory[0x3000], 0x30, "LDDR second byte")
+        expectEqual(registers:get16("BC"), 0, "LDDR finishes transfer")
+        expectEqual(registers:get16("PC"), 2, "LDDR exits repeat")
+    end
+
+    -- CPDR scans backwards, repeats on mismatch, and stops on a match.
+    do
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0xB9,
+            [0x2101] = 0x11, [0x2100] = 0x44,
+        }, { HL = 0x2101, BC = 2, AF = 0x44C1, WZ = 0x5000 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 21, "CPDR mismatch repeat T-states")
+        expectEqual(registers:get16("HL"), 0x2100, "CPDR decrements HL")
+        expectEqual(registers:get16("BC"), 1, "CPDR decrements BC")
+        expectEqual(registers:get16("PC"), 0, "CPDR rewinds PC")
+        expectEqual(registers:get16("WZ"), 1, "CPDR repeat MEMPTR")
+        expectEqual(cpu:step(), 16, "CPDR match final T-states")
+        expectEqual(registers:get16("PC"), 2, "CPDR exits on match")
+        expectEqual(registers:get16("BC"), 0, "CPDR finishes count")
+        expectEqual(registers:get16("HL"), 0x20FF, "CPDR final pointer")
+        expectEqual(bit32.band(registers:get8("F"), FLAG.Z), FLAG.Z,
+            "CPDR sets zero on match")
+        expectEqual(registers:get16("WZ"), 0, "CPDR final compare MEMPTR")
+    end
+
+    -- INDR repeats with the original BC address on each input, decrementing
+    -- both B and HL after the sampled byte.
+    do
+        local ioBus = { readAddresses = {}, value = 0x01 }
+        function ioBus:read(address)
+            table.insert(self.readAddresses, address)
+            return self.value
+        end
+        function ioBus:write(_, _)
+            return true
+        end
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0xBA,
+        }, { BC = 0x0210, HL = 0xC100 }, ioBus)
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 21, "INDR repeat T-states")
+        expectEqual(ioBus.readAddresses[1], 0x0210, "INDR first I/O address")
+        expectEqual(registers:get16("HL"), 0xC0FF, "INDR decrements HL")
+        expectEqual(registers:get16("BC"), 0x0110, "INDR decrements B")
+        expectEqual(registers:get16("WZ"), 0x020F, "INDR first MEMPTR")
+        expectEqual(cpu:step(), 16, "INDR final T-states")
+        expectEqual(ioBus.readAddresses[2], 0x0110, "INDR next I/O address")
+        expectEqual(registers:get16("HL"), 0xC0FE, "INDR final HL")
+        expectEqual(registers:get16("BC"), 0x0010, "INDR terminates at B zero")
+        expectEqual(registers:get16("WZ"), 0x010F, "INDR final MEMPTR")
+        expectEqual(memory[0xC100], 0x01, "INDR first stored byte")
+        expectEqual(memory[0xC0FF], 0x01, "INDR second stored byte")
+    end
+
+    -- OTDR repeats in reverse, using the old BC for the I/O write and the
+    -- decremented BC for the MEMPTR value.
+    do
+        local ioBus = { addresses = {}, values = {} }
+        function ioBus:read(_)
+            return 0xFF
+        end
+        function ioBus:write(address, value)
+            table.insert(self.addresses, address)
+            table.insert(self.values, value)
+        end
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0xBB,
+            [0xC100] = 0x10, [0xC0FF] = 0x20,
+        }, { BC = 0x0210, HL = 0xC100 })
+        local registers = cpu:getRegisters()
+        cpu.ioBus = ioBus
+        expectEqual(cpu:step(), 21, "OTDR repeat T-states")
+        expectEqual(ioBus.addresses[1], 0x0210, "OTDR first port address")
+        expectEqual(ioBus.values[1], 0x10, "OTDR first byte")
+        expectEqual(registers:get16("HL"), 0xC0FF, "OTDR decrements HL")
+        expectEqual(registers:get16("WZ"), 0x010F, "OTDR first MEMPTR")
+        expectEqual(cpu:step(), 16, "OTDR final T-states")
+        expectEqual(ioBus.addresses[2], 0x0110, "OTDR next port address")
+        expectEqual(ioBus.values[2], 0x20, "OTDR second byte")
+        expectEqual(registers:get16("BC"), 0x0010, "OTDR finishes when B reaches zero")
+        expectEqual(registers:get16("WZ"), 0x000F, "OTDR final MEMPTR")
     end
 
     -- Unsupported prefixes fail loudly instead of silently becoming NOP.
