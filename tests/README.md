@@ -26,9 +26,9 @@ O executor chama MemoryTests, SegaMapperTests, BusTests, Z80ALUTests, Z80Registe
 - RAM: mapa de 8 KiB em $C000-$DFFF, espelhamento em $E000-$FFFF, escritas, reset, truncamento e wrap de endereço.
 - Mapper Sega: ROM sintética com bancos distintos, janela fixa de 1 KiB, seleção das três janelas ROM de 16 KiB, registradores e bytes ausentes no banco final.
 - Barramento: separação entre cartucho e RAM, espelhamento de RAM e escrita simultânea dos registradores do mapper na RAM.
-- ULA Z80 de 8 bits: ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC; verifica resultado, flags S/Z/Y/H/X/PV/N/C, carry preservado e casos de overflow/half-carry. A suíte percorre exaustivamente todos os pares de operandos de 8 bits e os dois valores de carry para ADD/SUB.
+- ULA Z80 de 8 bits: ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC, DEC, DAA e rotações do acumulador RLCA/RRCA/RLA/RRA; verifica resultado, flags S/Z/Y/H/X/PV/N/C, carry preservado e casos de overflow/half-carry. A suíte percorre exaustivamente os pares de operandos de 8 bits para ADD/SUB, os 256 valores de A e combinações N/H/C para DAA, e os quatro tipos de rotação com ambos os valores de carry.
 - Registradores Z80: pares primários/alternativos, bytes altos/baixos, IX/IY/WZ, EX AF, EXX, contador R, IFF1/IFF2, IM 0/1/2, reset e snapshot.
-- Executor Z80: instruções básicas de LD, ALU, INC/DEC, ADD HL,rr, saltos, chamadas/retornos, stack, RST, HALT, DI/EI e ciclos T agregados. Inclui teste de opcodes não implementados falhando explicitamente.
+- Executor Z80: instruções básicas de LD, ALU, INC/DEC, ADD HL,rr, saltos, chamadas/retornos, stack, RST, HALT, DI/EI, DAA, RLCA/RRCA/RLA/RRA e ciclos T agregados. Inclui teste de opcodes não implementados falhando explicitamente.
 
 ## Critério de aprovação
 
