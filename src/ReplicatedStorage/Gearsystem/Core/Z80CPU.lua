@@ -1,14 +1,14 @@
 --[[
     Gearsystem Core - Incremental Z80 instruction executor
 
-    This CPU slice supports a documented subset of unprefixed and ED
-    instructions. It connects the register file, 8-bit ALU, memory bus and
-    optional independent I/O port bus. Each step
-    executes one complete instruction and returns aggregate T-states.
+    This CPU slice supports the base instruction subset, all CB opcodes, and
+    arithmetic, memory, interrupt, nibble and block-operation families from
+    ED. Each step executes one complete instruction and returns aggregate
+    T-states; it does not interleave individual M-cycles.
 
-    Not implemented here: most CB/ED/DD/FD instructions, 16-bit ADC/SBC,
-    block instructions, machine-cycle callbacks, memory wait states or Q-latch
-    behavior. The ED I/O and interrupt-mode instruction subset is implemented.
+    Not implemented here: DD/FD indexed instruction families, remaining ED
+    peripheral/system operations, machine-cycle callbacks, memory wait states
+    or Q-latch behavior.
     Unsupported opcodes fail loudly instead of silently acting as NOP.
 ]]
 local Z80CPU = {}
