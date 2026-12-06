@@ -122,3 +122,19 @@ O bit R0.5 mascara a saída visual da coluna esquerda também para sprites; a av
 
 
 Os testes acrescentados também cobrem R6 escolhendo a janela de padrões de sprite em $0000/$2000, máscara de sprite em R0.5, overflow com display desligado (sem colisão), o nono sprite rejeitado sem gerar colisão, pixels opacos em posições distintas e sprites totalmente fora da borda direita. Essa cobertura representa regras lógicas de pixel/linha; ainda não verifica o instante exato de HCounter em que esses flags são acionados.
+
+
+## Relógio de scanlines, VINT/HINT e VCounter
+
+Fontes de medição e documentação:
+- [SMS Power! — SMS Display Timing](https://www.smspower.org/forums/8161-SMSDisplayTiming): 228 T-states por linha NTSC, 262 linhas por quadro, VINT em ~607 master clocks dentro da scanline 192 e HINT em ~608 master clocks na linha selecionada.
+- [SMS Power! — SMS VDP Test](https://github.com/FluBBaOfWard/SmsVdpTest): testes separados para VINT/VINT flag e HINT na dimensão VCount e HCount.
+- [Sega Mark III Hardware Reference Manual, Reg. 10 e CPU INT](https://www.shadow-eclipse.net/tipus_manuals/consoles/sega/Sega%20Master%20System%203%20Manual.pdf): 228 T-states por linha implícitos em 684 master clocks, 262 scanlines NTSC, HINT habilitada em R0 bit4, VINT em R1 bit5, status bit7 distingue VINT/HINT e R10 $C0–$FF não gera raster IRQ.
+- [SMS Power! — Scanline Counter](https://www.smspower.org/Development/ScanlineCounter): sequência VCounter para NTSC/PAL no modo 256×192.
+- [SMS Power! — SMS Official Docs](https://www.smspower.org/Development/SMSOfficialDocs): PAL com 313 scanlines e leitura do V-counter pela porta $7E.
+
+`VDP:advanceTStates` utiliza 228 T-states × 262 linhas para NTSC e 230 × 313 para PAL. Para uma linha de 192 pixels, usa VCounter wrap NTSC $DA/$D5 e PAL $F2/$BA. A porta $7E agora está mapeada ao VCounter (captura do light gun ainda pendente).
+
+VINT é modelada a 202 T-states no interior da scanline 192 (607 master clocks/3, arredondado); HINT usa 203 T-states na linha (608/3, arredondado). O contador R10 decrementa no evento HINT ao longo das linhas 0–192; underflow nas linhas ativas gera line pending, e underflow na primeira linha VBlank é suprimido, coerente com a faixa R10 $C0–$FF desabilitada. A linha INT combina VINT + R1.IE0 e HINT + R0.IE1; bit7 do status indica origem VINT quando setado e HINT quando limpo. Ler $BF limpa ambos.
+
+As fases em T-states são aproximações arredondadas das medidas de master clock e também são usadas para PAL por enquanto; não representam HCounter exato. A CPU sincroniza a linha INT ao fim de cada `advanceTStates` e ainda não atende interrupções dentro de M-cycles; wait states e sincronização por instrução continuam sendo próximos trabalhos.
