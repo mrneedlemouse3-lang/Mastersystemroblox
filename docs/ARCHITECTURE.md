@@ -149,7 +149,7 @@ Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, 
 
 ## Estado deste commit
 
-O núcleo possui RAM de trabalho, parser TMR SEGA não-invasivo e verificação restrita de checksum para SMS Export/mapper Sega, barramentos separados, mapper Sega com SRAM opcional, executor Z80 parcial com CB completo, mapa ED inteiro decodificado para perfil NMOS e uma primeira fatia DD/FD para IX/IY, VDP Mode 4 com relógio agregado NTSC/PAL, PSG SN76489 digital, joypads ativos-baixos e classe Machine integrada. Há testes sintéticos escritos para CPU, VDP, PSG, controles e integração, mas ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há compatibilidade comprovada com ROMs reais, VDP/CPU fiel a ciclos, áudio reproduzido na plataforma Roblox ou experiência jogável. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
+O núcleo possui RAM de trabalho, parser TMR SEGA não-invasivo e verificação restrita de checksum para SMS Export/mapper Sega, barramentos separados, mapper Sega com SRAM opcional, executor Z80 parcial com CB completo, mapa ED inteiro decodificado para perfil NMOS e uma primeira fatia DD/FD para IX/IY, VDP Mode 4 com relógio agregado NTSC/PAL, PSG SN76489 digital, joypads ativos-baixos e classe Machine integrada. Há testes sintéticos escritos para CPU, VDP, PSG, controles, cartuchos e integração; a CI compilou os scripts com Luau 0.749, mas as suítes run() ainda precisam ser executadas em ambiente Roblox. Não há compatibilidade comprovada com ROMs reais, VDP/CPU fiel a ciclos, áudio reproduzido na plataforma Roblox ou experiência jogável. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
 
 ## Licenciamento
 
