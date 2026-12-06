@@ -139,7 +139,8 @@ end
 function Z80ALU.sub8(a, b, carryIn)
     a = assertByte(a, "A")
     b = assertByte(b, "Operand")
-    carryIn = assertCarry(carryIn or 0)
+    if carryIn == nil then carryIn = 0 end
+    carryIn = assertCarry(carryIn)
 
     local rawResult = a - b - carryIn
     local result = rawResult % 0x100
@@ -200,7 +201,8 @@ end
 
 function Z80ALU.decrement8(value, previousFlags)
     value = assertByte(value, "Value")
-    previousFlags = assertByte(previousFlags or 0, "Previous flags")
+    if previousFlags == nil then previousFlags = 0 end
+    previousFlags = assertByte(previousFlags, "Previous flags")
 
     local result = (value - 1) % 0x100
     local flags = bit32.bor(flagsFromResult(result), FLAG.N)
