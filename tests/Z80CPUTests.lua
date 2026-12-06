@@ -314,6 +314,28 @@ local function run()
         expectEqual(registers.IFF2, false, "NMI copies old IFF1 to IFF2")
     end
 
+    -- NMI copies the pre-acknowledge IFF1 value into IFF2.
+    do
+        local cpu = createMachine({ [0] = 0x00 }, { IFF1 = true, IFF2 = true })
+        cpu:requestNMI()
+        expectEqual(cpu:step(), 11, "NMI with enabled IFF T-states")
+        expectEqual(cpu:getRegisters().IFF1, false, "NMI clears enabled IFF1")
+        expectEqual(cpu:getRegisters().IFF2, true, "NMI preserves old IFF1 in IFF2")
+    end
+
+    -- Invalid IM 0 bus data is rejected without partially changing CPU state.
+    do
+        local cpu = createMachine({ [0] = 0x00 }, {
+            SP = 0xDFF0, IFF1 = true, IFF2 = true, interruptMode = 0,
+        })
+        cpu:requestInterrupt(0x00)
+        local ok = pcall(function() cpu:step() end)
+        expectEqual(ok, false, "invalid IM 0 opcode rejected")
+        expectEqual(cpu:getRegisters():get16("PC"), 0, "invalid IM 0 preserves PC")
+        expectEqual(cpu:getRegisters():get16("SP"), 0xDFF0, "invalid IM 0 preserves SP")
+        expectEqual(cpu:getRegisters().IFF1, true, "invalid IM 0 preserves IFF1")
+    end
+
     -- EI inhibits a queued INT until one full following instruction completes.
     do
         local cpu = createMachine({
