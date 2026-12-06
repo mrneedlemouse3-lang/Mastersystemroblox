@@ -779,7 +779,7 @@ local function run()
             [0] = 0xED, [1] = 0xB0,
             [0x2000] = 0x22, [0x2001] = 0x33,
         }, { HL = 0x2000, DE = 0x3000, BC = 0x0002,
-            AF = 0x10C1 })
+            AF = 0x10C1, WZ = 0x4567 })
         local registers = cpu:getRegisters()
         expectEqual(cpu:step(), 21, "LDIR repeat T-states")
         expectEqual(memory[0x3000], 0x22, "LDIR first byte")
@@ -794,6 +794,7 @@ local function run()
         expectEqual(registers:get16("PC"), 2, "LDIR exits after BC reaches zero")
         expectEqual(registers:get16("BC"), 0, "LDIR completes count")
         expectEqual(registers:get8("F"), 0xE1, "LDIR final flags clear P/V")
+        expectEqual(registers:get16("WZ"), 0x4567, "LDIR leaves MEMPTR unchanged")
     end
 
     -- LDD runs the same transfer in the reverse direction without repeating.
@@ -801,7 +802,7 @@ local function run()
         local cpu, memory = createMachine({
             [0] = 0xED, [1] = 0xA8,
             [0x2001] = 0x40,
-        }, { HL = 0x2001, DE = 0x3001, BC = 1, AF = 0x0001 })
+        }, { HL = 0x2001, DE = 0x3001, BC = 1, AF = 0x0001, WZ = 0x3456 })
         local registers = cpu:getRegisters()
         expectEqual(cpu:step(), 16, "LDD T-states")
         expectEqual(memory[0x3001], 0x40, "LDD copied byte")
@@ -809,6 +810,7 @@ local function run()
         expectEqual(registers:get16("DE"), 0x3000, "LDD decrements destination")
         expectEqual(registers:get16("BC"), 0, "LDD decrements counter")
         expectEqual(registers:get8("F"), 0x01, "LDD preserves carry")
+        expectEqual(registers:get16("WZ"), 0x3456, "LDD leaves MEMPTR unchanged")
     end
 
     -- CPIR searches until a byte matches or BC becomes zero.
@@ -852,10 +854,11 @@ local function run()
         }, { BC = 0x0210, HL = 0xC100 }, ioBus)
         local registers = cpu:getRegisters()
         expectEqual(cpu:step(), 16, "INI T-states")
-        expectEqual(ioBus.readAddress, 0x0110, "INI port address uses decremented B")
+        expectEqual(ioBus.readAddress, 0x0210, "INI uses original BC on I/O address bus")
         expectEqual(memory[0xC100], 0x80, "INI stores input byte")
         expectEqual(registers:get16("BC"), 0x0110, "INI decrements B")
         expectEqual(registers:get16("HL"), 0xC101, "INI increments HL")
+        expectEqual(registers:get16("WZ"), 0x0211, "INI MEMPTR is original BC plus one")
         expectEqual(registers:get8("F"), 0x06, "INI flags")
     end
 
@@ -876,14 +879,15 @@ local function run()
         }, { BC = 0x0210, HL = 0xC100 }, ioBus)
         local registers = cpu:getRegisters()
         expectEqual(cpu:step(), 21, "INIR repeated iteration T-states")
-        expectEqual(ioBus.readAddresses[1], 0x0110, "INIR first port address")
+        expectEqual(ioBus.readAddresses[1], 0x0210, "INIR first port address uses original BC")
         expectEqual(registers:get16("PC"), 0, "INIR rewinds PC")
         expectEqual(registers:get8("B"), 1, "INIR decrements B")
 
         expectEqual(cpu:step(), 16, "INIR final iteration T-states")
-        expectEqual(ioBus.readAddresses[2], 0x0010, "INIR final port address")
+        expectEqual(ioBus.readAddresses[2], 0x0110, "INIR final port address uses current BC")
         expectEqual(registers:get16("PC"), 2, "INIR exits when B reaches zero")
         expectEqual(registers:get16("HL"), 0xC102, "INIR advances HL twice")
+        expectEqual(registers:get16("WZ"), 0x0111, "INIR keeps per-iteration INI MEMPTR rule")
         expectEqual(memory[0xC100], 0x80, "INIR first input byte")
         expectEqual(memory[0xC101], 0x80, "INIR second input byte")
         expectEqual(bit32.band(registers:get8("F"), FLAG.Z), FLAG.Z,
@@ -911,7 +915,83 @@ local function run()
         expectEqual(ioBus.writeValue, 0x7F, "OUTI outputs memory byte")
         expectEqual(registers:get16("BC"), 0x0110, "OUTI decrements B")
         expectEqual(registers:get16("HL"), 0xC101, "OUTI increments HL")
+        expectEqual(registers:get16("WZ"), 0x0111, "OUTI MEMPTR is decremented BC plus one")
         expectEqual(registers:get8("F"), 0, "OUTI flags")
+    end
+
+    -- IND addresses the I/O port with original BC and computes MEMPTR
+    -- from original BC minus one; HL and B are then decremented.
+    do
+        local ioBus = { readAddress = nil, value = 0x01 }
+        function ioBus:read(address)
+            self.readAddress = address
+            return self.value
+        end
+        function ioBus:write(_, _)
+            return true
+        end
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0xAA,
+        }, { BC = 0x0310, HL = 0xC100 }, ioBus)
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 16, "IND T-states")
+        expectEqual(ioBus.readAddress, 0x0310, "IND original BC port address")
+        expectEqual(memory[0xC100], 0x01, "IND stores sampled byte")
+        expectEqual(registers:get16("BC"), 0x0210, "IND decrements B")
+        expectEqual(registers:get16("HL"), 0xC0FF, "IND decrements HL")
+        expectEqual(registers:get16("WZ"), 0x030F, "IND MEMPTR is original BC minus one")
+    end
+
+    -- OUTD sends to original BC, then computes MEMPTR from decremented BC - 1.
+    do
+        local ioBus = { writeAddress = nil, writeValue = nil }
+        function ioBus:read(_)
+            return 0xFF
+        end
+        function ioBus:write(address, value)
+            self.writeAddress = address
+            self.writeValue = value
+        end
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0xAB,
+            [0xC100] = 0x80,
+        }, { BC = 0x0310, HL = 0xC100 }, ioBus)
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 16, "OUTD T-states")
+        expectEqual(ioBus.writeAddress, 0x0310, "OUTD original BC port address")
+        expectEqual(ioBus.writeValue, 0x80, "OUTD outputs sampled memory byte")
+        expectEqual(registers:get16("BC"), 0x0210, "OUTD decrements B")
+        expectEqual(registers:get16("HL"), 0xC0FF, "OUTD decrements HL")
+        expectEqual(registers:get16("WZ"), 0x020F, "OUTD MEMPTR is decremented BC minus one")
+    end
+
+    -- OTIR retains the OUTI MEMPTR rule on every transfer rather than using
+    -- the PC-relative MEMPTR value used by repeating compare instructions.
+    do
+        local ioBus = { addresses = {}, values = {} }
+        function ioBus:read(_)
+            return 0xFF
+        end
+        function ioBus:write(address, value)
+            table.insert(self.addresses, address)
+            table.insert(self.values, value)
+        end
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0xB3,
+            [0xC100] = 0x10, [0xC101] = 0x20,
+        }, { BC = 0x0210, HL = 0xC100 })
+        local registers = cpu:getRegisters()
+        cpu.ioBus = ioBus
+        expectEqual(cpu:step(), 21, "OTIR repeated iteration T-states")
+        expectEqual(ioBus.addresses[1], 0x0210, "OTIR first port address")
+        expectEqual(ioBus.values[1], 0x10, "OTIR first output byte")
+        expectEqual(registers:get16("BC"), 0x0110, "OTIR decrements B")
+        expectEqual(registers:get16("WZ"), 0x0111, "OTIR first-iteration MEMPTR")
+        expectEqual(cpu:step(), 16, "OTIR final iteration T-states")
+        expectEqual(ioBus.addresses[2], 0x0110, "OTIR second port address")
+        expectEqual(ioBus.values[2], 0x20, "OTIR second output byte")
+        expectEqual(registers:get16("BC"), 0x0010, "OTIR finishes after B reaches zero")
+        expectEqual(registers:get16("WZ"), 0x0011, "OTIR final MEMPTR")
     end
 
     -- Unsupported prefixes fail loudly instead of silently becoming NOP.
