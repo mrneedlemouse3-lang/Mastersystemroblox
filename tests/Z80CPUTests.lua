@@ -577,7 +577,8 @@ local function run()
         local inputRegisters = input:getRegisters()
         expectEqual(input:step(), 12, "IN B,(C) T-states")
         expectEqual(inputRegisters:get8("B"), 0xA5, "IN B,(C) result")
-        expectEqual(inputRegisters:get8("F"), 0xAD, "IN B,(C) flags preserve carry")
+        -- $A5 has bit 5 set but bit 3 clear; X/Y are copied from input.
+        expectEqual(inputRegisters:get8("F"), 0xA5, "IN B,(C) flags preserve carry")
         expectEqual(ioBus.readAddress, 0xDC5A, "IN B,(C) port address")
         expectEqual(inputRegisters:get16("WZ"), 0xDC5B, "IN B,(C) WZ")
         expectEqual(inputRegisters:get8("R"), 2, "ED prefix increments refresh twice")
@@ -598,8 +599,8 @@ local function run()
         expectEqual(flagOnlyInput:step(), 12, "IN (C) T-states")
         expectEqual(flagOnlyInput:getRegisters():get8("A"), 0x11,
             "IN (C) does not modify A")
-        expectEqual(flagOnlyInput:getRegisters():get8("F"), 0xAD,
-            "IN (C) updates flags")
+        expectEqual(flagOnlyInput:getRegisters():get8("F"), 0xA5,
+            "IN (C) copies undocumented X/Y flags from input")
 
         local parityBus = { readValue = 0 }
         function parityBus:read(_)
