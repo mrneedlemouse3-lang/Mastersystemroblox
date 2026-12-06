@@ -353,9 +353,191 @@ function Z80CPU:_executeCB()
     return isMemory and 15 or 8
 end
 
+function Z80CPU:_adcSbcHL(operand, subtract)
+    local oldHL = self.registers:get16("HL")
+    local carryIn = hasFlag(self.registers:get8("F"), FLAG.C) and 1 or 0
+    local raw
+    local result
+    local flags = 0
+
+    if subtract then
+        raw = oldHL - operand - carryIn
+        result = wrap16(raw)
+        flags = FLAG.N
+        if (oldHL % 0x1000) < ((operand % 0x1000) + carryIn) then
+            flags = bit32.bor(flags, FLAG.H)
+        end
+        if oldHL < (operand + carryIn) then
+            flags = bit32.bor(flags, FLAG.C)
+        end
+        local signLeft = oldHL >= 0x8000
+        local signRight = operand >= 0x8000
+        local signResult = result >= 0x8000
+        if signLeft ~= signRight and signResult ~= signLeft then
+            flags = bit32.bor(flags, FLAG.PV)
+        end
+    else
+        raw = oldHL + operand + carryIn
+        result = wrap16(raw)
+        if ((oldHL % 0x1000) + (operand % 0x1000) + carryIn) >= 0x1000 then
+            flags = bit32.bor(flags, FLAG.H)
+        end
+        if raw > 0xFFFF then
+            flags = bit32.bor(flags, FLAG.C)
+        end
+        local signLeft = oldHL >= 0x8000
+        local signRight = operand >= 0x8000
+        local signResult = result >= 0x8000
+        if signLeft == signRight and signResult ~= signLeft then
+            flags = bit32.bor(flags, FLAG.PV)
+        end
+    end
+
+    if result == 0 then
+        flags = bit32.bor(flags, FLAG.Z)
+    end
+    if result >= 0x8000 then
+        flags = bit32.bor(flags, FLAG.S)
+    end
+    local high = math.floor(result / 0x100)
+    flags = bit32.bor(flags, bit32.band(high, bit32.bor(FLAG.X, FLAG.Y)))
+
+    self.registers:set16("HL", result)
+    self.registers:set8("F", flags)
+    self.registers:set16("WZ", wrap16(oldHL + 1))
+end
+
 function Z80CPU:_executeED(prefixAddress)
     local extendedOpcode = self:_fetchOpcode()
     local registers = self.registers
+
+    -- Sixteen-bit arithmetic: SBC HL,rr and ADC HL,rr.
+    if extendedOpcode >= 0x42 and extendedOpcode <= 0x7A
+        and (extendedOpcode % 0x10 == 0x02
+            or extendedOpcode % 0x10 == 0x0A) then
+        local pairIndex = math.floor(extendedOpcode / 0x10) - 4
+        local subtract = extendedOpcode % 0x10 == 0x02
+        self:_adcSbcHL(registers:get16(PAIR_REGISTERS[pairIndex + 1]), subtract)
+        return 15
+    end
+
+    -- LD (nn),rr and LD rr,(nn), with little-endian memory ordering.
+    if extendedOpcode >= 0x43 and extendedOpcode <= 0x7B
+        and (extendedOpcode % 0x10 == 0x03
+            or extendedOpcode % 0x10 == 0x0B) then
+        local pairIndex = math.floor(extendedOpcode / 0x10) - 4
+        local pairName = PAIR_REGISTERS[pairIndex + 1]
+        local address = self:_fetchWord()
+        if extendedOpcode % 0x10 == 0x03 then
+            self:_writeWord(address, registers:get16(pairName))
+        else
+            registers:set16(pairName, self:_readWord(address))
+        end
+        registers:set16("WZ", wrap16(address + 1))
+        return 20
+    end
+
+    -- NEG and its documented opcode aliases.
+    if extendedOpcode >= 0x44 and extendedOpcode <= 0x7C
+        and extendedOpcode % 8 == 4 then
+        local result, flags = Z80ALU.sub8(0, registers:get8("A"), 0)
+        registers:set8("A", result)
+        registers:set8("F", flags)
+        return 8
+    end
+
+    -- RETN aliases and RETI. Both restore IFF1 from IFF2; daisy-chain
+    -- notification is not modeled because no interrupt daisy chain exists.
+    if extendedOpcode >= 0x45 and extendedOpcode <= 0x7D
+        and extendedOpcode % 8 == 5 then
+        local destination = self:_popWord()
+        registers:set16("PC", destination)
+        registers:set16("WZ", destination)
+        registers:setInterruptFlipFlops(registers.IFF2, registers.IFF2)
+        return 14
+    end
+
+    -- Transfer accumulator to/from the interrupt and refresh registers.
+    if extendedOpcode == 0x47 then
+        registers:set8("I", registers:get8("A"))
+        return 9
+    elseif extendedOpcode == 0x4F then
+        registers:set8("R", registers:get8("A"))
+        return 9
+    elseif extendedOpcode == 0x57 or extendedOpcode == 0x5F then
+        local value = extendedOpcode == 0x57
+            and registers:get8("I") or registers:get8("R")
+        registers:set8("A", value)
+        local flags = bit32.band(value,
+            bit32.bor(FLAG.S, FLAG.X, FLAG.Y))
+        if value == 0 then
+            flags = bit32.bor(flags, FLAG.Z)
+        end
+        if registers.IFF2 then
+            flags = bit32.bor(flags, FLAG.PV)
+        end
+        if hasFlag(registers:get8("F"), FLAG.C) then
+            flags = bit32.bor(flags, FLAG.C)
+        end
+        registers:set8("F", flags)
+        return 9
+    end
+
+    -- RRD/RLD exchange decimal nibbles between A and (HL).
+    if extendedOpcode == 0x67 or extendedOpcode == 0x6F then
+        local address = registers:get16("HL")
+        local accumulator = registers:get8("A")
+        local memoryValue = self.bus:read(address)
+        local newAccumulator
+        local newMemory
+        if extendedOpcode == 0x67 then -- RRD
+            newAccumulator = bit32.bor(
+                bit32.band(accumulator, 0xF0),
+                bit32.band(memoryValue, 0x0F)
+            )
+            newMemory = bit32.bor(
+                bit32.lshift(bit32.band(accumulator, 0x0F), 4),
+                bit32.rshift(memoryValue, 4)
+            )
+        else -- RLD
+            newAccumulator = bit32.bor(
+                bit32.band(accumulator, 0xF0),
+                bit32.rshift(memoryValue, 4)
+            )
+            newMemory = bit32.bor(
+                bit32.lshift(bit32.band(memoryValue, 0x0F), 4),
+                bit32.band(accumulator, 0x0F)
+            )
+        end
+        self.bus:write(address, newMemory)
+        registers:set8("A", newAccumulator)
+        local flags = bit32.band(newAccumulator,
+            bit32.bor(FLAG.S, FLAG.X, FLAG.Y))
+        if newAccumulator == 0 then
+            flags = bit32.bor(flags, FLAG.Z)
+        end
+        if hasFlag(registers:get8("F"), FLAG.C) then
+            flags = bit32.bor(flags, FLAG.C)
+        end
+        -- P/V is even parity of A for these decimal rotate operations.
+        local bitCount = 0
+        for bit = 0, 7 do
+            if bit32.band(newAccumulator, bit32.lshift(1, bit)) ~= 0 then
+                bitCount = bitCount + 1
+            end
+        end
+        if bitCount % 2 == 0 then
+            flags = bit32.bor(flags, FLAG.PV)
+        end
+        registers:set8("F", flags)
+        registers:set16("WZ", wrap16(address + 1))
+        return 18
+    end
+
+    -- These two unused ED encodings are documented NOP aliases.
+    if extendedOpcode == 0x77 or extendedOpcode == 0x7F then
+        return 8
+    end
 
     -- IN r,(C), including the undocumented IN (C) flag-only form.
     if extendedOpcode >= 0x40 and extendedOpcode <= 0x78
