@@ -3,12 +3,12 @@
 
     This first CPU slice supports a documented subset of the unprefixed
     Z80 instruction set. It uses the standalone register file, 8-bit ALU
-    and the memory bus. Each step executes one complete instruction and
-    returns its aggregate documented T-state count.
+    the memory bus and an optional independent I/O port bus. Each step
+    executes one complete instruction and returns aggregate T-states.
 
-    Not implemented here: CB/ED/DD/FD prefixes, 16-bit ADC/SBC,
-    block instructions, I/O instructions, interrupt acknowledge/vectoring,
-    memory wait states, per-machine-cycle bus callbacks or Q-latch behavior.
+    Not implemented here: most CB/ED/DD/FD instructions, 16-bit ADC/SBC,
+    block instructions, machine-cycle callbacks, memory wait states or Q-latch
+    behavior. The ED I/O and interrupt-mode instruction subset is implemented.
     Unsupported opcodes fail loudly instead of silently acting as NOP.
 ]]
 local Z80CPU = {}
@@ -59,13 +59,19 @@ local function unsupported(opcode, address)
     ), 2)
 end
 
-function Z80CPU.new(bus, initialState)
+function Z80CPU.new(bus, initialState, ioBus)
     assert(type(bus) == "table", "Z80 CPU requires a memory bus")
     assert(type(bus.read) == "function", "Bus must implement read(address)")
     assert(type(bus.write) == "function", "Bus must implement write(address, value)")
+    if ioBus ~= nil then
+        assert(type(ioBus) == "table", "I/O bus must be a table")
+        assert(type(ioBus.read) == "function", "I/O bus must implement read(address)")
+        assert(type(ioBus.write) == "function", "I/O bus must implement write(address, value)")
+    end
 
     local self = setmetatable({}, Z80CPU)
     self.bus = bus
+    self.ioBus = ioBus
     self.registers = Z80Registers.new(initialState)
     self.halted = false
     self.totalTStates = 0
@@ -162,6 +168,38 @@ function Z80CPU:_writeWord(address, value)
     self.bus:write(wrap16(address + 1), math.floor(value / 0x100))
 end
 
+function Z80CPU:_readIO(address)
+    assert(self.ioBus ~= nil, "Z80 I/O instruction requires an I/O port bus")
+    return self.ioBus:read(wrap16(address))
+end
+
+function Z80CPU:_writeIO(address, value)
+    assert(self.ioBus ~= nil, "Z80 I/O instruction requires an I/O port bus")
+    return self.ioBus:write(wrap16(address), wrap8(value))
+end
+
+local function flagsForInput(value, oldFlags)
+    local flags = bit32.band(oldFlags, FLAG.C)
+    if value == 0 then
+        flags = bit32.bor(flags, FLAG.Z)
+    end
+    if value >= 0x80 then
+        flags = bit32.bor(flags, FLAG.S)
+    end
+    flags = bit32.bor(flags, bit32.band(value, bit32.bor(FLAG.X, FLAG.Y)))
+
+    local bitCount = 0
+    local remaining = value
+    while remaining > 0 do
+        bitCount = bitCount + (remaining % 2)
+        remaining = math.floor(remaining / 2)
+    end
+    if bitCount % 2 == 0 then
+        flags = bit32.bor(flags, FLAG.PV)
+    end
+    return flags
+end
+
 function Z80CPU:_pushWord(value)
     local sp = wrap16(self.registers:get16("SP") - 1)
     self.registers:set16("SP", sp)
@@ -253,8 +291,59 @@ function Z80CPU:_relativeJump(displacement)
     self.registers:set16("WZ", destination)
 end
 
+function Z80CPU:_executeED(prefixAddress)
+    local extendedOpcode = self:_fetchOpcode()
+    local registers = self.registers
+
+    -- IN r,(C), including the undocumented IN (C) flag-only form.
+    if extendedOpcode >= 0x40 and extendedOpcode <= 0x78
+        and extendedOpcode % 8 == 0 then
+        local registerCode = math.floor((extendedOpcode - 0x40) / 8)
+        local portAddress = registers:get16("BC")
+        local value = self:_readIO(portAddress)
+        if registerCode ~= 6 then
+            registers:set8(BYTE_REGISTERS[registerCode + 1], value)
+        end
+        registers:set8("F", flagsForInput(value, registers:get8("F")))
+        registers:set16("WZ", wrap16(portAddress + 1))
+        return 12
+    end
+
+    -- OUT (C),r; the r=6 encoding is OUT (C),0 on the NMOS Z80.
+    if extendedOpcode >= 0x41 and extendedOpcode <= 0x79
+        and extendedOpcode % 8 == 1 then
+        local registerCode = math.floor((extendedOpcode - 0x41) / 8)
+        local value = registerCode == 6 and 0
+            or registers:get8(BYTE_REGISTERS[registerCode + 1])
+        local portAddress = registers:get16("BC")
+        self:_writeIO(portAddress, value)
+        registers:set16("WZ", wrap16(portAddress + 1))
+        return 12
+    end
+
+    -- IM 0/1/2, including common undocumented aliases for IM 0.
+    if extendedOpcode == 0x46 or extendedOpcode == 0x4E
+        or extendedOpcode == 0x66 or extendedOpcode == 0x6E then
+        registers:setInterruptMode(0)
+        return 8
+    elseif extendedOpcode == 0x56 then
+        registers:setInterruptMode(1)
+        return 8
+    elseif extendedOpcode == 0x5E then
+        registers:setInterruptMode(2)
+        return 8
+    end
+
+    unsupported(extendedOpcode, prefixAddress)
+end
+
 function Z80CPU:_execute(opcode, opcodeAddress)
     local registers = self.registers
+
+    -- Z80 extended instruction group.
+    if opcode == 0xED then
+        return self:_executeED(opcodeAddress)
+    end
 
     -- NOP
     if opcode == 0x00 then
@@ -386,6 +475,23 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         registers:set16("PC", address)
         registers:set16("WZ", address)
         return 4
+    end
+
+    -- IN A,(n) and OUT (n),A use A as the upper byte of the I/O address.
+    if opcode == 0xDB then
+        local highByte = registers:get8("A")
+        local lowPort = self:_fetchByte()
+        local portAddress = highByte * 0x100 + lowPort
+        registers:set8("A", self:_readIO(portAddress))
+        registers:set16("WZ", wrap16(portAddress + 1))
+        return 11
+    elseif opcode == 0xD3 then
+        local accumulator = registers:get8("A")
+        local lowPort = self:_fetchByte()
+        local portAddress = accumulator * 0x100 + lowPort
+        self:_writeIO(portAddress, accumulator)
+        registers:set16("WZ", wrap16(portAddress + 1))
+        return 11
     end
 
     -- Immediate ALU operations.
