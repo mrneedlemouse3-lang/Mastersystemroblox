@@ -90,7 +90,8 @@ function SegaMapper.new(romBytes, options)
 end
 
 function SegaMapper:reset()
-    -- Standard power-up mapping: banks 0, 1 and 2 in the three slots.
+    -- Deterministic emulator reset profile: banks 0, 1 and 2 in the slots.
+    -- Some real mapper revisions have undefined/reset-dependent registers.
     -- Do not clear SRAM: battery-backed cartridge contents persist.
     self.controlRegister = 0
     self.bankRegisters = {
