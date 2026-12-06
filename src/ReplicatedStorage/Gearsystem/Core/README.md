@@ -15,7 +15,7 @@ Responsável pela emulação determinística do Master System.
 - Machine.lua: instancia CPU, RAM, mapper/cartucho, barramentos, VDP, PSG e controles; avança os dispositivos pelo total agregado de T-states de cada instrução.
 - Z80Registers.lua: pares primários/alternativos, IX/IY, SP/PC/WZ, I/R e estado IFF1/IFF2/IM.
 - Z80ALU.lua: helpers puros de 8 bits para aritmética, comparação e lógica, retornando resultado e flags.
-- Z80CPU.lua: executor incremental do subconjunto base e ED, agora também com o grupo CB completo (rotações, shifts, BIT, RES e SET em registradores e `(HL)`), usando register file, ULA e barramentos.
+- Z80CPU.lua: executor incremental do subconjunto base, CB completo e parte substancial de ED (aritmética 16-bit, pair loads, NEG, RETN/RETI, I/R, RRD/RLD, bloco LDI/CPI/INI/OUTI e variantes repetidas), usando register file, ULA e barramentos.
 
 ## Estado Z80
 
@@ -42,9 +42,9 @@ Cada step executa uma instrução completa e retorna o total agregado de T-state
 
 ## Limitações explícitas do executor
 
-O executor não é um Z80 completo nem ciclo-a-ciclo. O grupo CB e as famílias ED enumeradas acima estão implementadas; ainda faltam prefixos DD/FD, alguns opcodes ED e operações prefixadas avançadas, rotações e deslocamentos prefixados, instruções de bloco, callbacks de cada M-cycle, wait states, comportamento Q e validação adicional de flags/ciclos. A fatia ED atual implementa apenas IN/OUT (C) e IM 0/1/2. O executor também aceita pedidos externos de INT/NMI, implementa prioridade NMI, retorno de HALT e atraso de EI.
+O executor não é um Z80 completo nem ciclo-a-ciclo. Todos os 256 códigos CB estão decodificados para registradores e `(HL)`. Em ED, a cobertura atual inclui IN/OUT (C), IM 0/1/2, ADC/SBC HL,rr, LD (nn),rr/LD rr,(nn), NEG, RETN/RETI, LD I/R,A, LD A,I/R, RRD/RLD e os grupos LDI/LDD/LDIR/LDDR, CPI/CPD/CPIR/CPDR, INI/IND/INIR/INDR, OUTI/OUTD/OTIR/OTDR. Ainda faltam prefixos DD/FD e os demais opcodes ED, além de callbacks por M-cycle, wait states, comportamento Q e validação integral de flags, MEMPTR e ciclos. O executor também aceita pedidos externos de INT/NMI, implementa prioridade NMI, retorno de HALT e atraso de EI.
 
-Os opcodes não implementados geram erro explícito. HALT permanece ativo até receber uma NMI ou uma INT habilitada por IFF1. O chamador pode solicitar interrupções latched por requestNMI()/requestInterrupt(dataBusByte) ou fornecer uma linha INT de nível por setInterruptLine(). O VDP expõe syncCPUInterrupt(cpu) e gera pedidos VINT/HINT a partir do relógio agregado de scanlines. A linha INT é sincronizada no final do avanço de cada instrução; ainda não há aceitação de interrupção por M-cycle.
+Os opcodes não implementados geram erro explícito. HALT permanece ativo até receber uma NMI ou uma INT habilitada por IFF1. O chamador pode solicitar interrupções latched por `requestNMI()`/`requestInterrupt(dataBusByte)` ou fornecer uma linha INT de nível por `setInterruptLine()`. O VDP expõe syncCPUInterrupt(cpu) e gera pedidos VINT/HINT a partir do relógio agregado de scanlines. A linha INT é sincronizada no final do avanço de cada instrução; ainda não há aceitação de interrupção por M-cycle.
 
 ## VDP: interface CPU, memória e renderização Mode 4
 
