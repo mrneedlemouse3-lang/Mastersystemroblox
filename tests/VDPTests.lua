@@ -62,6 +62,12 @@ local function setupMode4()
     return vdp, ports
 end
 
+local function setSpriteTable(ports, yPositions, xAndPatterns)
+    writeRegister(ports, 5, 0x7E) -- SAT at $3F00
+    writeVRAM(ports, 0x3F00, yPositions)
+    writeVRAM(ports, 0x3F80, xAndPatterns)
+end
+
 local function run()
     -- Mode 4 decodes four bitplanes into 4-bit pixel palette indices.
     do
@@ -247,6 +253,142 @@ local function run()
         expectEqual(#frame, 192, "rendered frame height")
         expectEqual(#frame[1], 256, "rendered frame width")
         expectEqual(#framePriority, 192, "priority frame height")
+    end
+
+    -- Mode 4 sprites use the split SAT layout, Y+1 positioning, 8x8
+    -- patterns and the second CRAM palette.
+    do
+        local vdp, ports = setupMode4()
+        local spritePattern = {}
+        for row = 0, 7 do
+            table.insert(spritePattern, 0xFF) -- plane 0: color 1 across row
+            table.insert(spritePattern, 0)
+            table.insert(spritePattern, 0)
+            table.insert(spritePattern, 0)
+        end
+        writeVRAM(ports, 0x0020, spritePattern)
+        setSpriteTable(ports, { 0xFF, 0xD0 }, { 10, 1 })
+
+        local spritePixels, details = vdp:renderSpriteLine(0)
+        expectEqual(details.selectedSpriteCount, 1, "one sprite selected")
+        expectEqual(spritePixels[11], 17, "sprite uses palette entry 17")
+        expectEqual(spritePixels[18], 17, "sprite spans eight horizontal pixels")
+        expectEqual(spritePixels[10], 0, "sprite leaves preceding pixel transparent")
+        expectEqual(vdp:getSnapshot().spriteCollision, false,
+            "single sprite does not collide")
+    end
+
+    -- R1 selects 8x16 sprites; the tile number is forced even and the next
+    -- tile supplies the bottom half. R1 bit 0 magnifies pixels twofold.
+    do
+        local vdp, ports = setupMode4()
+        writeRegister(ports, 1, 0x42) -- Display + 8x16 sprites.
+        local lowerTile = {}
+        for row = 0, 7 do
+            table.insert(lowerTile, row == 0 and 0x80 or 0)
+            table.insert(lowerTile, row == 0 and 0x01 or 0)
+            table.insert(lowerTile, 0)
+            table.insert(lowerTile, 0)
+        end
+        writeVRAM(ports, 0x0060, lowerTile) -- Pattern 3; even pattern 2 selects it as lower tile.
+        setSpriteTable(ports, { 0xFF, 0xD0 }, { 32, 3 })
+        local lowerHalf = vdp:renderSpriteLine(8)
+        expectEqual(lowerHalf[33], 18, "8x16 sprite selects second pattern tile")
+
+        writeRegister(ports, 1, 0x41) -- Display + 2x magnification.
+        local magnifiedPattern = {}
+        for row = 0, 7 do
+            table.insert(magnifiedPattern, row == 0 and 0x80 or 0)
+            table.insert(magnifiedPattern, 0)
+            table.insert(magnifiedPattern, 0)
+            table.insert(magnifiedPattern, 0)
+        end
+        writeVRAM(ports, 0x0020, magnifiedPattern)
+        setSpriteTable(ports, { 0xFF, 0xD0 }, { 40, 1 })
+        local magnified = vdp:renderSpriteLine(0)
+        expectEqual(magnified[41], 17, "magnified sprite first horizontal pixel")
+        expectEqual(magnified[42], 17, "magnified sprite duplicates horizontal pixel")
+        local magnifiedNextLine = vdp:renderSpriteLine(1)
+        expectEqual(magnifiedNextLine[41], 17, "magnified sprite duplicates vertical line")
+    end
+
+    -- Sprite shift moves every object eight pixels left; SAT terminator $D0
+    -- prevents later entries from being evaluated.
+    do
+        local vdp, ports = setupMode4()
+        writeRegister(ports, 0, 0x0C) -- Mode 4 + sprite shift.
+        local pattern = {}
+        for row = 0, 7 do
+            table.insert(pattern, 0xFF)
+            table.insert(pattern, 0)
+            table.insert(pattern, 0)
+            table.insert(pattern, 0)
+        end
+        writeVRAM(ports, 0x0020, pattern)
+        setSpriteTable(ports, { 0xFF, 0xD0, 0xFF }, { 12, 1, 12, 1 })
+        local pixels, details = vdp:renderSpriteLine(0)
+        expectEqual(pixels[5], 17, "sprite shift moves X=12 to X=4")
+        expectEqual(pixels[13], 17, "shifted sprite final pixel")
+        expectEqual(pixels[14], 0, "sprite width remains eight")
+        expectEqual(details.selectedSpriteCount, 1,
+            "Y terminator stops subsequent sprite entries")
+    end
+
+    -- More than eight vertically intersecting sprites overflow regardless
+    -- of transparency or horizontal clipping. The first rejected table index
+    -- is retained for diagnostics until the status port is read.
+    do
+        local vdp, ports = setupMode4()
+        local ys, attributes = {}, {}
+        for sprite = 0, 8 do
+            table.insert(ys, 0xFF)
+            table.insert(attributes, 0xFF) -- horizontally outside the visible area
+            table.insert(attributes, 0) -- transparent pattern 0
+        end
+        table.insert(ys, 0xD0)
+        setSpriteTable(ports, ys, attributes)
+
+        local pixels, details = vdp:renderSpriteLine(0)
+        expectEqual(details.selectedSpriteCount, 8, "eight-sprite scanline buffer")
+        expectEqual(details.overflow, true, "ninth intersecting sprite overflows")
+        expectEqual(details.overflowIndex, 8, "overflow reports first rejected index")
+        expectEqual(vdp:getSnapshot().spriteOverflow, true, "overflow status is latched")
+        expectEqual(vdp:getSnapshot().spriteOverflowIndex, 8, "overflow index snapshot")
+        expectEqual(pixels[1], 0, "transparent offscreen sprites draw no pixels")
+        expectEqual(ports:read(0x00BF), 0x40, "status reports sprite overflow")
+        expectEqual(vdp:getSnapshot().spriteOverflow, false, "status read clears overflow")
+    end
+
+    -- Opaque overlap between sprites latches collision; the earlier SAT
+    -- entry wins sprite priority. Background-priority pixels then cover sprites.
+    do
+        local vdp, ports = setupMode4()
+        local pattern = {}
+        for row = 0, 7 do
+            table.insert(pattern, 0xFF)
+            table.insert(pattern, 0)
+            table.insert(pattern, 0)
+            table.insert(pattern, 0)
+        end
+        writeVRAM(ports, 0x0020, pattern)
+        setSpriteTable(ports, { 0xFF, 0xFF, 0xD0 }, {
+            10, 1,
+            10, 1,
+        })
+
+        local spritePixels, details = vdp:renderSpriteLine(0)
+        expectEqual(details.collision, true, "overlapping opaque sprites collide")
+        expectEqual(vdp:getSnapshot().spriteCollision, true, "collision status latches")
+        expectEqual(spritePixels[11], 17, "earlier sprite remains topmost")
+        expectEqual(ports:read(0x00BF), 0x20, "status reports sprite collision")
+
+        -- A nonzero priority background tile at the same pixel hides the sprite.
+        local attributes = 0x1000 + 1
+        writeVRAM(ports, 0x3802, {
+            attributes % 0x100, math.floor(attributes / 0x100),
+        })
+        local frame = vdp:renderFrame()
+        expectEqual(frame[1][11], 1, "priority background pixel covers sprite")
     end
 
     -- VDP allocates independent VRAM, CRAM and eleven hardware registers.
