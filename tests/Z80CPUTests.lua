@@ -695,8 +695,8 @@ local function run()
         }, { IX = 0x2000, AF = 0x0001, WZ = 0x0000 })
         local indexedRegisters = indexed:getRegisters()
         expectEqual(indexed:step(), 20, "BIT 0,(IX+d) T-states")
-        expectEqual(indexedRegisters:get8("F"), 0x39,
-            "BIT (IX+d) sources X/Y from effective indexed address")
+        expectEqual(indexedRegisters:get8("F"), 0x31,
+            "BIT (IX+d) sources Y from effective address high byte")
         expectEqual(indexedRegisters:get16("WZ"), 0x2001,
             "BIT (IX+d) first loads effective address into MEMPTR")
     end
@@ -1431,8 +1431,8 @@ local function run()
         expectEqual(cpu:step(), 14, "FDCB fixture LD IY,nn")
         expectEqual(cpu:step(), 20, "FDCB BIT (IY+d) T-states")
         expectEqual(memory[0x2FFF], 0x00, "FDCB BIT does not modify memory")
-        expectEqual(bit32.band(registers:get8("F"), 0x55), 0x55,
-            "FDCB BIT flags include H, Z, P/V and address-derived Y")
+        expectEqual(registers:get8("F"), 0x7C,
+            "FDCB BIT flags include H, Z, P/V and X/Y from MEMPTR high byte")
         expectEqual(registers:get16("WZ"), 0x2FFF, "FDCB BIT effective address in WZ")
 
         expectEqual(cpu:step(), 23, "FDCB SET (IY+d),B T-states")
