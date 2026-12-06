@@ -57,7 +57,7 @@ O renderizador cobre a resolução padrão de 256×192:
 - `renderBackgroundLine(scanline)` retorna 256 índices de paleta (0–31) e uma máscara booleana de prioridade por pixel.
 - `renderBackgroundFrame()` retorna 192 linhas de pixels e de prioridade.
 - Tiles 8×8 são decodificados em 4 bpp a partir de quatro planos de bits; atributos little-endian da name table contêm índice do tile, flip horizontal/vertical, seleção de paleta e prioridade.
-- R2 seleciona a base da name table; R8 controla scroll horizontal; R9 controla scroll vertical.
+- R2 seleciona a base da name table; R8 controla scroll horizontal com os três bits inferiores como fine scroll (a faixa esquerda correspondente é preenchida com backdrop); R9 controla scroll vertical. R7 seleciona a cor de borda/backdrop na segunda metade da CRAM.
 - R0 implementa blank da coluna esquerda, habilitação de HINT, trava de H-scroll nas 16 primeiras linhas e trava de V-scroll nas oito colunas finais. R1 bit5 habilita VINT.
 - `beginFrame()` captura R9 uma vez por quadro; a renderização de frame completa chama esse método automaticamente.
 - `getPaletteRGB(index)` expande cada canal de CRAM de dois para oito bits.
@@ -81,7 +81,7 @@ Renderização e avaliação de sprite são determinísticas e independentes de 
 - R10 é contado no HBlank modelado (203 T-states após o início da linha). O contador diminui nas scanlines 0–192; sob underflow nas linhas ativas, HINT fica pendente; underflow na linha 192 é suprimido. R10 $C0–$FF não gera HINT no modo padrão de 192 linhas.
 - VINT fica pendente aproximadamente 202 T-states após o início da scanline 192. HINT usa aproximadamente 203 T-states. Esses offsets foram arredondados de medidas de master clock; não reproduzem frações de T-state nem HCounter completo.
 - HINT habilitado por R0.IE1 (bit 4); VINT habilitado por R1.IE0 (bit 5). Ler o status $BF limpa as duas fontes pendentes; bit 7 distingue VINT (1) de HINT (0).
-- O port $7E devolve o V-counter atual. Captura de light gun/TH e o H-counter via $7F ainda não estão implementados.
+- A porta $7E devolve o V-counter atual. Captura de light gun/TH e o H-counter via $7F ainda não estão implementados.
 
 Quando `cpu` é passado, a linha INT é sincronizada no final de cada chamada de `advanceTStates`; a CPU ainda aceita interrupções entre instruções completas, não no meio de M-cycles. Para reduzir o erro, o scheduler deve avançar o VDP após cada instrução executada, usando o T-state retornado por `Z80CPU:step()`.
 
