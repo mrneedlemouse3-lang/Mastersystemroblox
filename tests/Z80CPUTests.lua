@@ -286,6 +286,104 @@ local function run()
             "DAA preserves N in subtraction mode")
     end
 
+    -- Zilog NMOS Q latch: a flag-writing instruction stores its output F
+    -- in Q; non-flag-writing instructions clear Q. SCF/CCF obtain X/Y from
+    -- ((Q XOR F) OR A), not simply from A.
+    do
+        -- POP AF loads F without an ALU flag write, so Q becomes zero. SCF
+        -- must OR the old X/Y bits in F with A.
+        local popAF = createMachine({
+            [0] = 0xF1, -- POP AF
+            [1] = 0x37, -- SCF
+            [0xD000] = 0x28, -- F
+            [0xD001] = 0x00, -- A
+        }, { SP = 0xD000 })
+        local popRegisters = popAF:getRegisters()
+        expectEqual(popAF:step(), 10, "POP AF before Q test")
+        expectEqual(popAF:getQ(), 0, "POP AF does not write Q")
+        expectEqual(popAF:step(), 4, "SCF after POP AF")
+        expectEqual(popRegisters:get8("F"), 0x29,
+            "SCF after POP AF uses old F X/Y when Q is zero")
+        expectEqual(popAF:getQ(), 0x29, "SCF writes its resulting flags to Q")
+
+        -- CP writes flags. Its output is stored in Q even if F happens to
+        -- equal the previous byte, so the next SCF takes X/Y only from A.
+        local cpScf = createMachine({
+            [0] = 0xFE, [1] = 0x28, -- CP $28
+            [2] = 0x37, -- SCF
+        }, { AF = 0x00BB })
+        local cpRegisters = cpScf:getRegisters()
+        expectEqual(cpScf:step(), 7, "CP before SCF Q test")
+        expectEqual(cpRegisters:get8("F"), 0xBB,
+            "CP fixture leaves F numerically unchanged")
+        expectEqual(cpScf:getQ(), 0xBB,
+            "CP writes Q even when F retains the same value")
+        expectEqual(cpScf:step(), 4, "SCF after flag-writing CP")
+        expectEqual(bit32.band(cpRegisters:get8("F"), FLAG.X + FLAG.Y), 0,
+            "SCF after CP sources X/Y from A when Q equals F")
+
+        -- A non-flag-writing NOP clears Q. The old F bits then contribute
+        -- to X/Y through the OR term in the documented NMOS formula.
+        local cpNopScf = createMachine({
+            [0] = 0xFE, [1] = 0x28, -- CP $28
+            [2] = 0x00, -- NOP
+            [3] = 0x37, -- SCF
+        }, { AF = 0x00BB })
+        local nopRegisters = cpNopScf:getRegisters()
+        expectEqual(cpNopScf:step(), 7, "CP before NOP/SCF")
+        expectEqual(cpNopScf:getQ(), 0xBB, "CP sets Q")
+        expectEqual(cpNopScf:step(), 4, "NOP clears Q")
+        expectEqual(cpNopScf:getQ(), 0, "NOP clears Q latch")
+        expectEqual(cpNopScf:step(), 4, "SCF after NOP")
+        expectEqual(bit32.band(nopRegisters:get8("F"), FLAG.X + FLAG.Y), 0x28,
+            "SCF after NOP ORs old F X/Y with A")
+
+        -- EX AF,AF' also clears Q rather than treating the swapped F byte as
+        -- an ALU flag write.
+        local exchange = createMachine({
+            [0] = 0xFE, [1] = 0x28, -- CP $28
+            [2] = 0x08, -- EX AF,AF'
+            [3] = 0x37, -- SCF
+        }, { AF = 0x00BB, AF2 = 0x0028 })
+        local exchangeRegisters = exchange:getRegisters()
+        expectEqual(exchange:step(), 7, "CP before EX AF")
+        expectEqual(exchange:getQ(), 0xBB, "CP sets Q before EX AF")
+        expectEqual(exchange:step(), 4, "EX AF,AF' Q behavior")
+        expectEqual(exchange:getQ(), 0, "EX AF,AF' clears Q")
+        expectEqual(exchange:step(), 4, "SCF after EX AF")
+        expectEqual(bit32.band(exchangeRegisters:get8("F"), FLAG.X + FLAG.Y), 0x28,
+            "SCF after EX AF uses swapped F when Q is zero")
+
+        -- A DD/FD prefix clears Q before the following SCF/CCF even when the
+        -- immediately preceding actual instruction wrote flags.
+        local prefixed = createMachine({
+            [0] = 0xFE, [1] = 0x28, -- CP $28, Q = F
+            [2] = 0xDD, [3] = 0x37, -- DD SCF
+            [4] = 0xFD, [5] = 0x3F, -- FD CCF
+        }, { AF = 0x00BB })
+        local prefixedRegisters = prefixed:getRegisters()
+        expectEqual(prefixed:step(), 7, "CP before DD SCF")
+        expectEqual(prefixed:getQ(), 0xBB, "CP sets Q before DD")
+        expectEqual(prefixed:step(), 8, "DD-prefixed SCF T-states")
+        expectEqual(bit32.band(prefixedRegisters:get8("F"), FLAG.X + FLAG.Y), 0x28,
+            "DD prefix clears prior Q before SCF")
+        expectEqual(prefixed:step(), 8, "FD-prefixed CCF T-states")
+        expectEqual(bit32.band(prefixedRegisters:get8("F"), FLAG.X + FLAG.Y), 0x28,
+            "FD prefix clears prior Q before CCF")
+    end
+
+    -- CCF applies the same Q-derived undocumented X/Y flag rule as SCF.
+    do
+        local cpu = createMachine({
+            [0] = 0x3F, -- CCF
+        }, { AF = 0x0028 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:getQ(), 0, "reset clears Q before CCF")
+        expectEqual(cpu:step(), 4, "CCF with Q zero")
+        expectEqual(bit32.band(registers:get8("F"), FLAG.X + FLAG.Y), 0x28,
+            "CCF with Q zero ORs previous F X/Y with A")
+    end
+
     -- RLCA/RRCA/RLA/RRA rotate A and preserve S/Z/PV while clearing H/N.
     do
         local cases = {
