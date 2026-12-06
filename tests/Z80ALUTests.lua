@@ -234,6 +234,119 @@ local function run()
         end
     end
 
+    -- Exhaustively validate all CB rotate/shift operations over every byte
+    -- and both carry-in states, including the undocumented SLL encoding.
+    local cbOperations = { "RLC", "RRC", "RL", "RR", "SLA", "SRA", "SLL", "SRL" }
+    for value = 0, 0xFF do
+        for carryIn = 0, 1 do
+            local previousFlags = bit32.bor(F.S, F.Z, F.PV, F.H, F.N, F.X, F.Y)
+            if carryIn == 1 then
+                previousFlags = bit32.bor(previousFlags, F.C)
+            end
+
+            for operationIndex, operation in ipairs(cbOperations) do
+                local carryOut
+                local expected
+                if operation == "RLC" then
+                    carryOut = math.floor(value / 0x80)
+                    expected = (value * 2 + carryOut) % 0x100
+                elseif operation == "RRC" then
+                    carryOut = value % 2
+                    expected = math.floor(value / 2) + carryOut * 0x80
+                elseif operation == "RL" then
+                    carryOut = math.floor(value / 0x80)
+                    expected = (value * 2 + carryIn) % 0x100
+                elseif operation == "RR" then
+                    carryOut = value % 2
+                    expected = math.floor(value / 2) + carryIn * 0x80
+                elseif operation == "SLA" then
+                    carryOut = math.floor(value / 0x80)
+                    expected = (value * 2) % 0x100
+                elseif operation == "SRA" then
+                    carryOut = value % 2
+                    expected = math.floor(value / 2) + (value >= 0x80 and 0x80 or 0)
+                elseif operation == "SLL" then
+                    carryOut = math.floor(value / 0x80)
+                    expected = (value * 2 + 1) % 0x100
+                else
+                    carryOut = value % 2
+                    expected = math.floor(value / 2)
+                end
+
+                local expectedFlags = resultFlags(expected)
+                if evenParity(expected) then
+                    expectedFlags = bit32.bor(expectedFlags, F.PV)
+                end
+                if carryOut ~= 0 then
+                    expectedFlags = bit32.bor(expectedFlags, F.C)
+                end
+
+                local actual, actualFlags = ALU.rotateShift(value, previousFlags, operation)
+                expectEqual(actual, expected, operation .. " result")
+                expectEqual(actualFlags, expectedFlags, operation .. " flags")
+            end
+        end
+    end
+
+    -- BIT n,r preserves carry, sets H, mirrors Z into P/V, and sources S
+    -- only from a successful BIT 7. X/Y come from the documented source.
+    for value = 0, 0xFF do
+        for bitIndex = 0, 7 do
+            for carry = 0, 1 do
+                local previousFlags = 0xFF
+                if carry == 0 then
+                    previousFlags = bit32.band(previousFlags, bit32.bnot(F.C))
+                end
+
+                local mask = bit32.lshift(1, bitIndex)
+                local expectedSet = bit32.band(value, mask) ~= 0
+                local expectedFlags = F.H
+                expectedFlags = bit32.bor(expectedFlags,
+                    bit32.band(value, bit32.bor(F.X, F.Y)))
+                if carry == 1 then
+                    expectedFlags = bit32.bor(expectedFlags, F.C)
+                end
+                if not expectedSet then
+                    expectedFlags = bit32.bor(expectedFlags, F.Z, F.PV)
+                elseif bitIndex == 7 then
+                    expectedFlags = bit32.bor(expectedFlags, F.S)
+                end
+
+                local actualSet, actualFlags = ALU.testBit(
+                    value, bitIndex, previousFlags
+                )
+                expectEqual(actualSet, expectedSet, "BIT set state")
+                expectEqual(actualFlags, expectedFlags, "BIT flags")
+
+                local cleared = ALU.resetBit(value, bitIndex)
+                local set = ALU.setBit(value, bitIndex)
+                expectEqual(bit32.band(cleared, mask), 0, "RES clears selected bit")
+                expectEqual(bit32.band(set, mask), mask, "SET sets selected bit")
+                expectEqual(bit32.band(cleared, 0xFF - mask),
+                    bit32.band(value, 0xFF - mask), "RES preserves other bits")
+                expectEqual(bit32.band(set, bit32.bnot(mask)),
+                    bit32.band(value, bit32.bnot(mask)), "SET preserves other bits")
+            end
+        end
+    end
+
+    -- BIT (HL) can provide the address-high byte for the undocumented X/Y flags.
+    do
+        local _, flags = ALU.testBit(0x00, 0, F.C, 0x28)
+        expectEqual(flags, bit32.bor(F.C, F.H, F.Y, F.Z, F.PV),
+            "BIT (HL) address-derived X/Y flags")
+    end
+
+    assert(not pcall(function()
+        ALU.rotateShift(0, 0, "INVALID")
+    end), "unknown CB rotation must fail")
+    assert(not pcall(function()
+        ALU.testBit(0, 8, 0)
+    end), "out-of-range BIT index must fail")
+    assert(not pcall(function()
+        ALU.resetBit(0, -1)
+    end), "negative RES index must fail")
+
     return true
 end
 
