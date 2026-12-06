@@ -9,7 +9,7 @@ Construir uma implementação Luau de um emulador Sega Master System para Roblox
 - Gearsystem World (src/ServerScriptService/Gearsystem/World): sessões por casa, seleção de jogos, slots P1/P2, transferência de liderança e espectadores.
 - Gearsystem Interface (src/StarterPlayer/StarterPlayerScripts/Gearsystem/Interface): biblioteca, menus, controles móveis, TV interna e telão externo.
 
-## Orquestração da máquina emulation
+## Orquestração da máquina
 
 `Machine.lua` é o ponto de composição de uma instância de console: constrói RAM, SegaMapper, MemoryControl ($3E), memory bus, I/O port bus, VDP, PSG SN76489, portas dos controles e Z80CPU. O método `step()` executa uma instrução/acknowledge inteiro e avança VDP e PSG pelo mesmo T-state total; `runFor()` repete esse ciclo. As portas $3E (e espelhos), $BE/$BF/$7E, $7F, $3F e os espelhos $DC/$DD são conectados durante a construção. A linha INT é sincronizada ao final do avanço VDP, para que o CPU a amostre na próxima fronteira de instrução.
 
@@ -96,9 +96,9 @@ Fonte de referência: [SMS Power! — SMS Official Docs, seção Input/Output (I
 
 ## Áudio Master System — PSG SN76489
 
-O driver `PSG.lua` recebe escritas na porta $7F e implementa o protocolo de latch/data do SN76489: bit 7 escolhe latch versus continuação; bits 6–5 selecionam o canal; bit 4 seleciona tom/ruído versus volume; os quatro bits baixos carregam o dado inicial. Para os canais de tom, o próximo byte preenche os seis bits altos e a seleção de registrador permanece ativa. Os registros de tom são aplicados imediatamente, sem aguardar o byte complementar.
+O driver `PSG.lua` recebe escritas na porta $7F e implementa o protocolo de latch/data do SN76489: bit 7 escolhe latch versus continuação; bits 6–5 selecionam o canal; bit 4 seleciona tom/ruído versus volume; os quatro bits baixos carregam o dado inicial. Para os canais de tom, o próximo byte preenche os seis bits altos e a seleção de registrador permanece ativa. Os registros de tom são atualizados imediatamente, sem aguardar o byte complementar; o contador ativo continua sua meia-onda e só recarrega com o valor novo quando chega a zero.
 
-O relógio lógico divide a entrada por 16 antes de atualizar os contadores de tom. O divisor de tom tem dez bits; no modelo SMS, valores 0 e 1 mantêm a saída em nível alto, enquanto 2–1023 produzem frequência nominal clock/(32×divisor). A entrada é 3.579.545 Hz em NTSC e 3.546.893 Hz em PAL. O canal de ruído pode usar clock fixo /512, /1024, /2048 ou transições do terceiro tom. O modo branco SMS usa um registrador de deslocamento de 16 bits, taps 0 e 3 (máscara $0009) e realimentação no bit 15; o modo periódico realimenta o bit 0. A tabela de volume implementa passos aproximados de 2 dB e mute no valor $F.
+O relógio lógico divide a entrada por 16 antes de atualizar os contadores de tom. O divisor de tom tem dez bits; no modelo SMS, valores 0 e 1 mantêm a saída em nível alto, enquanto 2–1023 produzem frequência nominal clock/(32×divisor). A entrada é 3.579.545 Hz em NTSC e 3.546.893 Hz em PAL. O canal de ruído usa divisores internos $10/$20/$40 (com a transição LFSR a cada segunda expiração, nos flancos 0→1) ou transições crescentes do terceiro tom. O modo branco SMS usa um registrador de deslocamento de 16 bits, taps 0 e 3 (máscara $0009) e realimentação no bit 15; o modo periódico realimenta o bit 0. A tabela de volume implementa passos aproximados de 2 dB e mute no valor $F.
 
 O método `advanceTStates()` é independente do Roblox. Opcionalmente, `Machine.new(..., {sampleRate = 44100})` captura PCM mono em buffer circular limitado e `drainAudioSamples()` retira as amostras. O modelo ainda não reproduz filtros, amplitude absoluta, nível DC nem mixagem analógica do console; a amostragem é arredondada para T-state e o scheduler ainda aplica escritas I/O dentro de uma instrução completa antes de avançar o PSG pelo total dessa instrução.
 
