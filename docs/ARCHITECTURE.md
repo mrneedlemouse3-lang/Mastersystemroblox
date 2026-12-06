@@ -11,9 +11,9 @@ Construir uma implementação Luau de um emulador Sega Master System para Roblox
 
 ## Orquestração da máquina emulation
 
-`Machine.lua` é o ponto de composição de uma instância de console: constrói RAM, SegaMapper, memory bus, I/O port bus, VDP e Z80CPU. O método `step()` executa uma instrução/acknowledge inteiro e avança o VDP pelo mesmo T-state total; `runFor()` repete esse ciclo. A linha INT é sincronizada ao final do avanço VDP, para que o CPU a amostre na próxima fronteira de instrução.
+`Machine.lua` é o ponto de composição de uma instância de console: constrói RAM, SegaMapper, memory bus, I/O port bus, VDP, PSG SN76489, portas dos controles e Z80CPU. O método `step()` executa uma instrução/acknowledge inteiro e avança VDP e PSG pelo mesmo T-state total; `runFor()` repete esse ciclo. As portas $BE/$BF/$7E, $7F, $3F e os espelhos $DC/$DD são conectados durante a construção. A linha INT é sincronizada ao final do avanço VDP, para que o CPU a amostre na próxima fronteira de instrução.
 
-A máquina recebe ROM como vetor de bytes e aceita perfil de região (NTSC/PAL) e revisão VDP (SMS1/SMS2). A saída `getVideoFrame()` é uma matriz de índices de paleta; a camada Roblox ainda deverá converter essa matriz para uma superfície visual. Este coordenador não faz I/O de arquivos, carregamento de assets nem transmissão de frames por rede.
+A máquina recebe ROM como vetor de bytes e aceita perfil de região (NTSC/PAL) e revisão VDP (SMS1/SMS2). A saída `getVideoFrame()` é uma matriz de índices de paleta; a camada Roblox ainda deverá converter essa matriz para uma superfície visual. O PSG oferece `getMonoSample()` e, com `sampleRate` opcional, um buffer PCM mono retirado por `drainAudioSamples()`. Os controles são alimentados por `setControllerButton(player, button, pressed)` e lidos pela CPU em $DC/$DD. Este coordenador não faz I/O de arquivos, carregamento de assets nem transmissão de frames por rede.
 
 ## Modelo de execução
 
@@ -82,8 +82,22 @@ O I/O bus permite mapear dispositivos por endereço de 8 bits, mantendo o endere
 | $DC | entrada | Controle 1 |
 | $DD | entrada | Controle 2 |
 
-Fonte de referência: [SMS Power! — SMS Official Docs, seção Input/Output (I/O) Ports](https://www.smspower.org/Development/SMSOfficialDocs). A tabela considera a descrição geral Master System/Mark III; particularidades de revisão regional, light gun e periféricos devem ser validadas antes de implementar handlers.
+Fonte de referência: [SMS Power! — SMS Official Docs, seção Input/Output (I/O) Ports](https://www.smspower.org/Development/SMSOfficialDocs). A tabela considera a descrição geral Master System/Mark III. Os handlers atuais cobrem VCounter, PSG e joypads digitais; light gun, captura TH em resposta à posição de tela, Sports Pad e detalhes de revisão regional continuam pendentes.
 
+
+## Áudio Master System — PSG SN76489
+
+O driver `PSG.lua` recebe escritas na porta $7F e implementa o protocolo de latch/data do SN76489: bit 7 escolhe latch versus continuação; bits 6–5 selecionam o canal; bit 4 seleciona tom/ruído versus volume; os quatro bits baixos carregam o dado inicial. Para os canais de tom, o próximo byte preenche os seis bits altos e a seleção de registrador permanece ativa. Os registros de tom são aplicados imediatamente, sem aguardar o byte complementar.
+
+O relógio lógico divide a entrada pela razão 16 antes de atualizar os contadores de tom. O divisor de tom tem dez bits e zero equivale a 1024; a frequência nominal é clock/(32×divisor). O canal de ruído pode usar clock fixo /512, /1024, /2048 ou transições do terceiro tom. O modo branco SMS usa um registrador de deslocamento de 16 bits, taps 0 e 3 (máscara $0009) e realimentação no bit 15; o modo periódico realimenta o bit 0. A tabela de volume implementa passos aproximados de 2 dB e mute no valor $F.
+
+O método `advanceTStates()` é independente do Roblox. Opcionalmente, `Machine.new(..., {sampleRate = 44100})` captura PCM mono em buffer circular limitado e `drainAudioSamples()` retira as amostras. O modelo ainda não reproduz filtros, amplitude absoluta, nível DC nem mixagem analógica do console; a amostragem é arredondada para T-state e o scheduler ainda aplica escritas I/O dentro de uma instrução completa antes de avançar o PSG pelo total dessa instrução.
+
+## Joypads digitais
+
+`ControllerPorts.lua` modela entradas ativas-baixas: bit 0 significa não pressionado e bit 1 significa pressionado? Não; o hardware reporta 1 quando o botão está solto e 0 quando pressionado. P1 ocupa os seis bits inferiores de $DC; P2 usa os bits 6–7 de $DC e 0–3 de $DD. RESET/CONT permanecem altos no perfil simples sem esses periféricos. O registrador $3F conserva direção e nível de saída; TH input é tratado como pull-up e TH output lê o bit de nível correspondente. O handler é instalado em $DC/$DD e nos intervalos de espelho documentados, e $3F/$espelhos ímpares.
+
+Os controles são definidos externamente por `Machine:setControllerButton(1, "Up", true)` (ou P2). A arquitetura social deve traduzir a propriedade P1/P2 de cada casa em mudanças de entrada para a máquina local; não deve retransmitir frames de áudio/vídeo pelo servidor. Light gun, Sports Pad, captura TH e protocolo TR ainda não estão implementados.
 ## CPU Z80: estado do trabalho
 
 A CPU foi iniciada com uma arquitetura em três unidades:
@@ -96,7 +110,7 @@ O subconjunto atual inclui NOP, HALT, LDs básicos, operações de 8 bits, INC/D
 
 ### Limites do executor
 
-Não é uma CPU Z80 completa nem uma emulação ciclo-a-ciclo. Estão pendentes a maior parte dos prefixos CB/ED/DD/FD, 16-bit ADC/SBC, rotações/deslocamentos prefixados, instruções de bloco, dispositivos reais no espaço de I/O, wait states, callbacks M-cycle, comportamento Q e validação completa de flags/timing. O I/O bus e o subconjunto de instruções estão disponíveis, mas ainda não foram ligados ao VDP, PSG ou portas de controle. Os opcodes ainda não implementados falham explicitamente. O executor aceita pedidos explícitos de INT/NMI, implementa IM 0/1/2, prioridade NMI, retorno de HALT e atraso de EI; ainda falta ligar os sinais reais do VDP e validar o comportamento ciclo-a-ciclo.
+Não é uma CPU Z80 completa nem uma emulação ciclo-a-ciclo. Estão pendentes a maior parte dos prefixos CB/ED/DD/FD, 16-bit ADC/SBC, rotações/deslocamentos prefixados, instruções de bloco, dispositivos reais no espaço de I/O, wait states, callbacks M-cycle, comportamento Q e validação completa de flags/timing. O I/O bus está ligado ao VDP, PSG e portas de joypad digitais. O subsistema de controles modela botões ativos-baixos e espelhos de $DC/$DD, bem como direção/nível das linhas TH via $3F; periféricos Light Phaser/Sports Pad e sinais TR ainda não estão implementados. Os opcodes ainda não implementados falham explicitamente. O executor aceita pedidos explícitos de INT/NMI, implementa IM 0/1/2, prioridade NMI, retorno de HALT e atraso de EI; ainda falta ligar os sinais reais do VDP e validar o comportamento ciclo-a-ciclo.
 
 ## Referência externa
 
@@ -104,7 +118,7 @@ A estrutura do estado do processador, as máscaras de flags e as tabelas de cicl
 
 ## Limitações explícitas
 
-Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, drivers concretos para PSG/controles, BIOS, renderizador e temporização do VDP, áudio e regras específicas de placas ainda não estão implementados. O VDP já possui memória, registradores, acesso por portas e renderização de fundo/sprites Mode 4 de 256×192, mas ainda não gera temporização/interrupções automaticamente. A CPU oferece uma API de pedido de INT/NMI, mas o VDP ainda não gera interrupções; a integração dos dispositivos e dos sinais de vídeo permanece pendente. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
+Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, BIOS, memory control port $3E, renderizador Roblox, FM/YM2413 e regras específicas de placas ainda não estão implementados. O VDP tem memória, registradores, renderização Mode 4 e temporização NTSC/PAL agregada com VINT/HINT aproximados; ainda não há HCounter, wait states nem callbacks por M-cycle. O PSG digital SN76489 e os joypads comuns estão conectados, mas a saída PCM ainda não foi ligada a um dispositivo de áudio Roblox e a fidelidade analógica não foi validada. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
 
 ## Regras de engenharia
 
@@ -116,7 +130,7 @@ Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, 
 
 ## Estado deste commit
 
-O núcleo possui RAM de trabalho, barramento de memória inicial, paginação ROM pelo mapper Sega padrão, register file Z80, ULA de 8 bits e um executor parcial para instruções base. Há testes sintéticos/exaustivos escritos para essas unidades, mas ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há compatibilidade comprovada com ROMs reais, VDP fiel a ciclos, áudio integrado ou experiência jogável. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
+O núcleo possui RAM de trabalho, barramentos separados, mapper Sega padrão, executor Z80 parcial, VDP Mode 4 com relógio agregado NTSC/PAL, PSG SN76489 digital, joypads ativos-baixos e classe Machine integrada. Há testes sintéticos escritos para CPU, VDP, PSG, controles e integração, mas ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há compatibilidade comprovada com ROMs reais, VDP/CPU fiel a ciclos, áudio reproduzido na plataforma Roblox ou experiência jogável. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
 
 ## Licenciamento
 
