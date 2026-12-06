@@ -745,15 +745,18 @@ function Z80CPU:_executeED(prefixAddress)
         or extendedOpcode == 0x66 or extendedOpcode == 0x6E then
         registers:setInterruptMode(0)
         return 8
-    elseif extendedOpcode == 0x56 then
+    elseif extendedOpcode == 0x56 or extendedOpcode == 0x76 then
         registers:setInterruptMode(1)
         return 8
-    elseif extendedOpcode == 0x5E then
+    elseif extendedOpcode == 0x5E or extendedOpcode == 0x7E then
         registers:setInterruptMode(2)
         return 8
     end
 
-    unsupported(extendedOpcode, prefixAddress)
+    -- All other ED encodings are undocumented two-byte NOPs on the NMOS
+    -- Z80, including the unused block-opcode slots. The documented/duplicate
+    -- ED instructions above are decoded before reaching this fallback.
+    return 8
 end
 
 function Z80CPU:_executeIndexCB(indexName)
