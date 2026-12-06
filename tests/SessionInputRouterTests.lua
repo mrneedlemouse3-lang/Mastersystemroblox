@@ -133,6 +133,9 @@ local function run()
     expectEqual(duplicateReason, "stale_input_sequence",
         "duplicate input rejection reason")
 
+    -- The server snapshot includes P1's accepted Button1 state before P2 joins.
+    p1State.Button1 = true
+
     -- A P2 join changes the snapshot identity and initializes the second pad.
     local p2State = newState({ Down = true })
     local joined = newSnapshot(8, 2, 101, 15, p1State, 202, 22, p2State)

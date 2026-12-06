@@ -151,7 +151,10 @@ function SessionInputRouter:_clearSlot(playerSlot, force)
             succeeded = false
         end
     end
-    return succeeded, succeeded and nil or "controller_update_failed"
+    if not succeeded then
+        return false, "controller_update_failed"
+    end
+    return true
 end
 
 function SessionInputRouter:_clearAll(force)
