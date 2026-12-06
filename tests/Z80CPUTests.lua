@@ -1,8 +1,9 @@
 -- Deterministic instruction, register, memory and timing tests for Z80CPU.
-local Z80CPU = require(game:GetService("ReplicatedStorage")
+local Core = game:GetService("ReplicatedStorage")
     :WaitForChild("Gearsystem")
     :WaitForChild("Core")
-    :WaitForChild("Z80CPU"))
+local Z80CPU = require(Core:WaitForChild("Z80CPU"))
+local IOPortBus = require(Core:WaitForChild("IOPortBus"))
 
 local FLAG = {
     C = 0x01,
@@ -472,6 +473,31 @@ local function run()
         expectEqual(parityInput:step(), 12, "IN (C) odd parity input")
         expectEqual(parityInput:getRegisters():get8("F"), FLAG.C,
             "IN (C) odd parity clears P/V and preserves carry")
+    end
+
+    -- CPU and the concrete I/O port bus work together without a mock bus.
+    do
+        local ioBus = IOPortBus.new()
+        local device = { inputValue = 0x6C, lastWrite = nil }
+        function device:read(_, _)
+            return self.inputValue
+        end
+        function device:write(_, _, value)
+            self.lastWrite = value
+        end
+        ioBus:mapPort(0xBE, device)
+
+        local cpu = createMachine({
+            [0] = 0xD3, [1] = 0xBE, -- OUT ($12BE),A
+            [2] = 0xDB, [3] = 0xBE, -- IN A,($12BE)
+        }, { AF = 0x12D5 }, ioBus)
+        expectEqual(cpu:step(), 11, "integrated OUT timing")
+        expectEqual(device.lastWrite, 0x12, "integrated OUT reaches mapped device")
+        expectEqual(cpu:step(), 11, "integrated IN timing")
+        expectEqual(cpu:getRegisters():get8("A"), 0x6C,
+            "integrated IN reads mapped device")
+        expectEqual(cpu:getRegisters():get8("F"), 0xD5,
+            "integrated immediate IN preserves flags")
     end
 
     -- ED interrupt-mode instructions set the mode consumed by INT acknowledge.
