@@ -61,6 +61,14 @@ function SessionService.new(options)
     self.remotes = options.remotes
     self.replaySnapshotRemote = options.replaySnapshotRemote
         or options.remotes.GetReplaySnapshot
+    self.replaySnapshotCooldownSeconds =
+        options.replaySnapshotCooldownSeconds or 2
+    assert(type(self.replaySnapshotCooldownSeconds) == "number"
+        and self.replaySnapshotCooldownSeconds > 0
+        and self.replaySnapshotCooldownSeconds < math.huge
+        and self.replaySnapshotCooldownSeconds == self.replaySnapshotCooldownSeconds,
+        "replaySnapshotCooldownSeconds must be a finite positive number")
+    self.lastReplaySnapshotAtByUserId = {}
     if self.replaySnapshotRemote ~= nil then
         assert(isRemoteFunction(self.replaySnapshotRemote),
             "GetReplaySnapshot must be a RemoteFunction")
@@ -254,6 +262,7 @@ function SessionService:_handleLeave(player, houseId)
 end
 
 function SessionService:_handlePlayerRemoving(player)
+    self.lastReplaySnapshotAtByUserId[player.UserId] = nil
     local succeeded, changes = self.sessionManager:removeUserFromAllSessions(
         player.UserId
     )
@@ -285,10 +294,29 @@ function SessionService:getReplaySnapshot(player, houseId)
         return false, "not_session_member"
     end
 
+    local clockOK, serverTime = pcall(self.getServerTimeNow)
+    if not clockOK or type(serverTime) ~= "number"
+        or serverTime ~= serverTime
+        or serverTime < 0 or serverTime >= math.huge then
+        return false, "server_clock_unavailable"
+    end
+
+    local lastRequestAt = self.lastReplaySnapshotAtByUserId[userId]
+    if lastRequestAt ~= nil then
+        if serverTime < lastRequestAt then
+            return false, "server_clock_regressed"
+        end
+        if serverTime - lastRequestAt < self.replaySnapshotCooldownSeconds then
+            return false, "replay_request_rate_limited"
+        end
+    end
+
     local replay, reason = self.sessionManager:getReplaySnapshot(houseId)
     if replay == nil then
         return false, reason
     end
+
+    self.lastReplaySnapshotAtByUserId[userId] = serverTime
     return true, replay
 end
 
@@ -358,6 +386,7 @@ function SessionService:stop()
         end)
     end
     table.clear(self.connections)
+    table.clear(self.lastReplaySnapshotAtByUserId)
     self.started = false
     return true
 end
