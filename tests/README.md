@@ -19,13 +19,13 @@ Com o projeto sincronizado pelo Rojo e aberto no Roblox Studio, execute no Comma
     assert(tests.run())
     print("Gearsystem Core tests passed")
 
-O executor chama MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryControlTests, ControllerPortsTests, PSGTests, VDPTests, MachineTests, Z80ALUTests, Z80RegistersTests e Z80CPUTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
+O executor chama MemoryTests, SegaMapperTests, BusTests, IOPortBusTests, MemoryControlTests, ControllerPortsTests, PSGTests, VDPTests, MachineTests (inclui configuração e persistência de SRAM no reset), Z80ALUTests, Z80RegistersTests e Z80CPUTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
 
 ## Cobertura atual
 
 - RAM: mapa de 8 KiB em $C000-$DFFF, espelhamento em $E000-$FFFF, escritas, reset, truncamento e wrap de endereço.
-- Mapper Sega: ROM sintética com bancos distintos, janela fixa de 1 KiB, seleção das três janelas ROM de 16 KiB, registradores e bytes ausentes no banco final.
-- Barramento: separação entre cartucho e RAM, espelhamento de RAM, escrita simultânea dos registradores do mapper na RAM e bloqueio de acesso por bit 6 (cartucho) e bit 4 (RAM) do registrador $3E.
+- Mapper Sega: ROM sintética com bancos distintos, janela fixa de 1 KiB, seleção das três janelas ROM de 16 KiB, registradores, bytes ausentes no banco final e SRAM opcional 8/16/32 KiB. Verifica mapeamento no slot 2, seleção dos dois bancos de 16 KiB por $FFFC bits 3/2, overlay C000-FFFF por bit 4, espelhamento de 8 KiB, persistência em reset e capacidade inválida.
+- Barramento: separação entre cartucho e RAM, espelhamento de RAM, escrita simultânea dos registradores do mapper na RAM, bloqueio de acesso por bit 6 (cartucho) e bit 4 (RAM) de $3E, e roteamento de leitura/escrita para SRAM mapeada no slot 2 ou na janela C000-FFFF, sem escrita dupla na RAM interna.
 - MemoryControl: perfil inicial $AB, decodificação ativa-baixa de cartucho/RAM/controles/BIOS/card/expansão, mirrors de escrita nos endereços pares $00-$3E e reset.
 - Barramento de I/O: mapeamento individual de portas, endereços de 16 bits, callbacks de leitura/escrita, open-bus configurável, duplicação e remoção de mapeamentos.
 - Máquina integrada: composição CPU/RAM/mapper/barramentos/VDP/PSG/controles, escrita de VRAM e PSG por código Z80, clocks CPU/VDP/PSG sincronizados por T-states agregados, reset de componentes, configuração PAL/SMS1, encaminhamento de VINT para INT Z80, leitura de joypad e captura PCM mono opcional.
