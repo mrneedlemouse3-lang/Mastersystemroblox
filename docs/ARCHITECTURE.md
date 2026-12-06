@@ -73,7 +73,7 @@ A estrutura do estado do processador, as máscaras de flags e as tabelas de cicl
 
 ## Limitações explícitas
 
-Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, portas I/O, BIOS, interrupções, VDP, áudio e regras específicas de placas ainda não estão implementados. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
+Esta é uma primeira camada de acesso à memória e um executor parcial da CPU, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, drivers concretos nas portas I/O, BIOS, VDP, áudio e regras específicas de placas ainda não estão implementados. A CPU oferece uma API de pedido de INT/NMI, mas o VDP ainda não gera interrupções; a integração dos dispositivos e dos sinais de vídeo permanece pendente. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
 
 ## Regras de engenharia
 
