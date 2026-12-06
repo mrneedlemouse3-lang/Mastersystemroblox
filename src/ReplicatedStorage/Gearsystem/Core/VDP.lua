@@ -78,14 +78,16 @@ end
 function VDP:writeData(value)
     value = assertIntegerInRange(value, 0, 0xFF, "VDP data")
 
-    if self.accessCode == MODE_VRAM_WRITE then
-        self.vram[self.address + 1] = value
-        self:_incrementAddress()
-    elseif self.accessCode == MODE_CRAM_WRITE then
+    if self.accessCode == MODE_CRAM_WRITE then
         self.cram[(self.address % CRAM_SIZE) + 1] = value % 0x40
-        self:_incrementAddress()
+    else
+        -- SMS hardware writes VRAM in read, write and register-command modes.
+        -- The read-ahead buffer is updated by writes on the SMS VDP.
+        self.vram[self.address + 1] = value
+        self.readBuffer = value
     end
 
+    self:_incrementAddress()
     self.controlLatch = nil
 end
 
@@ -101,6 +103,9 @@ function VDP:writeControl(value)
     self.controlLatch = nil
     local mode = math.floor(value / 0x40) % 4
 
+    self.address = ((value % 0x40) * 0x100 + firstByte) % VRAM_SIZE
+    self.accessCode = mode
+
     if mode == MODE_REGISTER_WRITE then
         local registerIndex = value % 0x10
         if registerIndex < REGISTER_COUNT then
@@ -108,9 +113,6 @@ function VDP:writeControl(value)
         end
         return
     end
-
-    self.address = ((value % 0x40) * 0x100 + firstByte) % VRAM_SIZE
-    self.accessCode = mode
 
     if mode == MODE_VRAM_READ then
         self:_prefetchVRAM()
