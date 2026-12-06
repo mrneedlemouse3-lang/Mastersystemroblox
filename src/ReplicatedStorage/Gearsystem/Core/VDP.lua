@@ -40,8 +40,15 @@ local function createFilledArray(length, value)
     return result
 end
 
-function VDP.new()
+function VDP.new(options)
+    options = options or {}
+    assert(type(options) == "table", "VDP options must be a table")
+    local hardwareProfile = options.hardwareProfile or "sms2"
+    assert(hardwareProfile == "sms1" or hardwareProfile == "sms2",
+        "VDP hardwareProfile must be 'sms1' or 'sms2'")
+
     local self = setmetatable({}, VDP)
+    self.hardwareProfile = hardwareProfile
     self:reset()
     return self
 end
@@ -421,7 +428,7 @@ end
 function VDP:renderSpriteLine(scanline)
     assertIntegerInRange(scanline, 0, SCREEN_HEIGHT - 1, "Sprite scanline")
     local spritePixels = filledLine(0)
-    if not self:isMode4Enabled() or not self:isDisplayEnabled() then
+    if not self:isMode4Enabled() then
         return spritePixels, {
             selectedSpriteCount = 0,
             overflow = false,
@@ -433,9 +440,11 @@ function VDP:renderSpriteLine(scanline)
     local register0 = self.registers[1]
     local register1 = self.registers[2]
     local spriteHeight = bit32.band(register1, 0x02) ~= 0 and 16 or 8
-    local magnification = bit32.band(register1, 0x01) ~= 0 and 2 or 1
-    local displayedHeight = spriteHeight * magnification
+    local magnificationY = bit32.band(register1, 0x01) ~= 0 and 2 or 1
+    local displayedHeight = spriteHeight * magnificationY
     local spriteShift = bit32.band(register0, 0x08) ~= 0 and 8 or 0
+    local leftColumnMasked = bit32.band(register0, 0x20) ~= 0
+    local displayEnabled = self:isDisplayEnabled()
     local tableBase = self:getSpriteAttributeTableBaseAddress()
     local patternBase = self:_getSpritePatternBaseAddress()
 
@@ -463,9 +472,21 @@ function VDP:renderSpriteLine(scanline)
             table.insert(selected, {
                 x = x,
                 pattern = pattern,
-                spriteLine = math.floor(spriteLine / magnification),
+                spriteLine = math.floor(spriteLine / magnificationY),
             })
         end
+    end
+
+    -- SMS1 revisions only magnify the horizontal dimension of the first
+    -- four sprites in the line buffer; SMS2/GG revisions magnify all eight.
+    -- Vertical magnification remains active for all selected sprites.
+    if not displayEnabled then
+        return spritePixels, {
+            selectedSpriteCount = #selected,
+            overflow = overflowIndex ~= nil,
+            overflowIndex = overflowIndex,
+            collision = false,
+        }
     end
 
     local occupied = filledLine(false)
@@ -474,6 +495,11 @@ function VDP:renderSpriteLine(scanline)
     -- later ones and therefore retain the highest visible sprite priority.
     for selectedIndex = #selected, 1, -1 do
         local sprite = selected[selectedIndex]
+        local magnificationX = magnificationY
+        if self.hardwareProfile == "sms1" and selectedIndex > 4 then
+            magnificationX = 1
+        end
+
         local tileIndex = sprite.pattern
         local lineInSprite = sprite.spriteLine
         if spriteHeight == 16 then
@@ -486,8 +512,8 @@ function VDP:renderSpriteLine(scanline)
         for sourceX = 0, 7 do
             local color = colors[sourceX + 1]
             if color ~= 0 then
-                local destinationX = sprite.x + sourceX * magnification
-                for repeatX = 0, magnification - 1 do
+                local destinationX = sprite.x + sourceX * magnificationX
+                for repeatX = 0, magnificationX - 1 do
                     local screenX = destinationX + repeatX
                     if screenX >= 0 and screenX < SCREEN_WIDTH then
                         local index = screenX + 1
@@ -496,7 +522,12 @@ function VDP:renderSpriteLine(scanline)
                         else
                             occupied[index] = true
                         end
-                        spritePixels[index] = 16 + color
+
+                        -- R0 bit 5 masks the leftmost display column. Sprite
+                        -- evaluation/collision still occurs behind the mask.
+                        if not (leftColumnMasked and screenX < TILE_SIZE) then
+                            spritePixels[index] = 16 + color
+                        end
                     end
                 end
             end
@@ -553,6 +584,7 @@ function VDP:getSnapshot()
     return {
         address = self.address,
         accessCode = self.accessCode,
+        hardwareProfile = self.hardwareProfile,
         readBuffer = self.readBuffer,
         controlLatchPending = self.controlLatch ~= nil,
         frameInterruptPending = self.frameInterruptPending,
