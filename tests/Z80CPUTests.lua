@@ -800,11 +800,11 @@ local function run()
     do
         local cpu, memory = createMachine({
             [0] = 0xED, [1] = 0xA8,
-            [0x2001] = 0x42,
+            [0x2001] = 0x40,
         }, { HL = 0x2001, DE = 0x3001, BC = 1, AF = 0x0001 })
         local registers = cpu:getRegisters()
         expectEqual(cpu:step(), 16, "LDD T-states")
-        expectEqual(memory[0x3001], 0x42, "LDD copied byte")
+        expectEqual(memory[0x3001], 0x40, "LDD copied byte")
         expectEqual(registers:get16("HL"), 0x2000, "LDD decrements source")
         expectEqual(registers:get16("DE"), 0x3000, "LDD decrements destination")
         expectEqual(registers:get16("BC"), 0, "LDD decrements counter")
