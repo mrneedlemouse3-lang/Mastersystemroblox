@@ -59,6 +59,68 @@ local function run()
     expectEqual(partialMapper:read(0x4000), 0x5A, "partial second bank data")
     expectEqual(partialMapper:read(0x4004), 0xFF, "unpopulated ROM bytes")
 
+    -- Optional cartridge SRAM maps over slot 2 through $FFFC bits 3/2.
+    do
+        local sramMapper = SegaMapper.new(makeBankTaggedROM(4), {
+            cartridgeRAMSize = 0x8000,
+            cartridgeRAMFillValue = 0xEE,
+        })
+        expectEqual(sramMapper:getCartridgeRAMSize(), 0x8000,
+            "configured cartridge SRAM capacity")
+        expectEqual(sramMapper:read(0x8000), 2,
+            "slot 2 remains ROM until SRAM enable bit is set")
+
+        sramMapper:write(0xFFFC, 0x08)
+        expectEqual(sramMapper:read(0x8000), 0xEE,
+            "bit 3 maps SRAM bank zero over slot 2")
+        expectEqual(sramMapper:write(0x8000, 0xA5), true,
+            "write SRAM bank zero")
+        expectEqual(sramMapper:read(0x8000), 0xA5,
+            "read SRAM bank zero")
+
+        sramMapper:write(0xFFFC, 0x0C)
+        expectEqual(sramMapper:read(0x8000), 0xEE,
+            "bit 2 selects SRAM bank one")
+        expectEqual(sramMapper:write(0x8000, 0x5A), true,
+            "write SRAM bank one")
+        sramMapper:write(0xFFFC, 0x08)
+        expectEqual(sramMapper:read(0x8000), 0xA5,
+            "switching banks preserves bank zero")
+        sramMapper:write(0xFFFC, 0x0C)
+        expectEqual(sramMapper:read(0x8000), 0x5A,
+            "switching banks preserves bank one")
+
+        -- Bit 4 maps the first 16 KiB SRAM window over $C000-$FFFF.
+        sramMapper:write(0xFFFC, 0x10)
+        expectEqual(sramMapper:isCartridgeRAMMapped(0xC000), true,
+            "system RAM overlay reports mapped")
+        expectEqual(sramMapper:isCartridgeRAMMapped(0xBFFF), false,
+            "system RAM overlay does not affect slot 2")
+        expectEqual(sramMapper:read(0xC000), 0xEE,
+            "system RAM overlay exposes SRAM")
+        expectEqual(sramMapper:write(0xC000, 0x7B), true,
+            "write system-window SRAM")
+        expectEqual(sramMapper:read(0xC000), 0x7B,
+            "read system-window SRAM")
+        expectEqual(sramMapper:write(0xFFFD, 3), true,
+            "mapper register remains writable while SRAM overlays system RAM")
+        expectEqual(sramMapper:getBankRegister(0), 3,
+            "mapper register updates alongside SRAM overlay")
+        expectEqual(sramMapper:read(0xFFFD), 3,
+            "mapped SRAM is readable at mapper register address")
+
+        sramMapper:reset()
+        expectEqual(sramMapper:read(0x8000), 2,
+            "mapper reset restores ROM slot")
+        sramMapper:write(0xFFFC, 0x10)
+        expectEqual(sramMapper:read(0xC000), 0x7B,
+            "mapper reset preserves cartridge SRAM contents")
+    end
+
+    assert(not pcall(function()
+        SegaMapper.new(makeBankTaggedROM(1), { cartridgeRAMSize = 0x1000 })
+    end), "unsupported cartridge SRAM capacity must fail")
+
     expectEqual(mapper:read(0xC000), nil, "mapper does not own system RAM")
     return true
 end
