@@ -1431,8 +1431,8 @@ local function run()
         expectEqual(cpu:step(), 14, "FDCB fixture LD IY,nn")
         expectEqual(cpu:step(), 20, "FDCB BIT (IY+d) T-states")
         expectEqual(memory[0x2FFF], 0x00, "FDCB BIT does not modify memory")
-        expectEqual(registers:get8("F"), 0x7C,
-            "FDCB BIT flags include H, Z, P/V and X/Y from MEMPTR high byte")
+        expectEqual(registers:get8("F"), 0x7D,
+            "FDCB BIT flags include H, Z, P/V, X/Y and preserved carry")
         expectEqual(registers:get16("WZ"), 0x2FFF, "FDCB BIT effective address in WZ")
 
         expectEqual(cpu:step(), 23, "FDCB SET (IY+d),B T-states")
