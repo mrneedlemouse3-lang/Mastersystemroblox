@@ -6,7 +6,8 @@
     a destination register. Every operation returns result, flags.
 
     This module deliberately does not implement instruction decoding,
-    machine cycles, Q-latch behavior, or 16-bit operations.
+    machine cycles, Q-latch behavior, or 16-bit operations. DAA and the
+    four accumulator-only rotate variants are included as pure helpers.
 ]]
 local Z80ALU = {}
 
@@ -215,6 +216,93 @@ function Z80ALU.decrement8(value, previousFlags)
     end
 
     return result, preserveCarry(flags, previousFlags)
+end
+
+-- Decimal adjust after packed-BCD addition or subtraction.
+-- N is preserved, C follows the documented correction rules, H is
+-- recomputed from the before/after bit 4 transition, and P/V is parity.
+function Z80ALU.decimalAdjust(value, previousFlags)
+    value = assertByte(value, "Accumulator")
+    previousFlags = assertByte(previousFlags, "Previous flags")
+
+    local subtract = bit32.band(previousFlags, FLAG.N) ~= 0
+    local halfCarry = bit32.band(previousFlags, FLAG.H) ~= 0
+    local carry = bit32.band(previousFlags, FLAG.C) ~= 0
+    local correction = 0
+
+    if subtract then
+        if halfCarry then correction = correction + 0x06 end
+        if carry then correction = correction + 0x60 end
+    else
+        if halfCarry or (value % 0x10) > 0x09 then
+            correction = correction + 0x06
+        end
+        if carry or value > 0x99 then
+            correction = correction + 0x60
+            carry = true
+        end
+    end
+
+    local result
+    if subtract then
+        result = (value - correction) % 0x100
+    else
+        result = (value + correction) % 0x100
+    end
+
+    local flags = flagsFromResult(result)
+    if subtract then
+        flags = bit32.bor(flags, FLAG.N)
+    end
+    if bit32.band(value, FLAG.H) ~= bit32.band(result, FLAG.H) then
+        flags = bit32.bor(flags, FLAG.H)
+    end
+    if PARITY[result + 1] then
+        flags = bit32.bor(flags, FLAG.PV)
+    end
+    if carry then
+        flags = bit32.bor(flags, FLAG.C)
+    end
+
+    return result, flags
+end
+
+-- RLCA, RRCA, RLA and RRA share the accumulator's special flag behavior:
+-- S/Z/PV are preserved; H/N are cleared; X/Y come from the new A.
+function Z80ALU.rotateAccumulator(value, previousFlags, operation)
+    value = assertByte(value, "Accumulator")
+    previousFlags = assertByte(previousFlags, "Previous flags")
+    assert(
+        operation == "RLCA" or operation == "RRCA"
+            or operation == "RLA" or operation == "RRA",
+        "Unknown accumulator rotation: " .. tostring(operation)
+    )
+
+    local carryIn = bit32.band(previousFlags, FLAG.C) ~= 0 and 1 or 0
+    local carryOut
+    local result
+
+    if operation == "RLCA" then
+        carryOut = math.floor(value / 0x80)
+        result = (value * 2 + carryOut) % 0x100
+    elseif operation == "RRCA" then
+        carryOut = value % 2
+        result = math.floor(value / 2) + (carryOut * 0x80)
+    elseif operation == "RLA" then
+        carryOut = math.floor(value / 0x80)
+        result = (value * 2 + carryIn) % 0x100
+    else
+        carryOut = value % 2
+        result = math.floor(value / 2) + (carryIn * 0x80)
+    end
+
+    local flags = bit32.band(previousFlags, bit32.bor(FLAG.S, FLAG.Z, FLAG.PV))
+    flags = bit32.bor(flags, bit32.band(result, XY_MASK))
+    if carryOut ~= 0 then
+        flags = bit32.bor(flags, FLAG.C)
+    end
+
+    return result, flags
 end
 
 return Z80ALU
