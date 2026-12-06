@@ -8,8 +8,10 @@ Responsável pela emulação determinística do Master System.
 - SegaMapper.lua: leitura de ROM por bancos de 16 KiB, com os primeiros 1 KiB fixos no banco 0 e registradores Sega em $FFFC-$FFFF.
 - Bus.lua: barramento de memória separado do espaço de I/O, que encaminha leituras da janela de cartucho e da RAM do sistema. Escritas nos registradores do mapper também permanecem visíveis na RAM espelhada.
 - IOPortBus.lua: espaço de I/O Z80 de 16 bits, com registro de handlers pelos 8 bits inferiores, leitura open-bus configurável e callbacks que recebem o endereço completo.
-- VDP.lua: estado CPU-visível inicial do VDP SMS: 16 KiB VRAM, 32 bytes CRAM, registradores R0-R10, protocolo de controle em dois bytes, buffer de leitura e status/linha de interrupção de frame.
-- Machine.lua: instancia CPU, RAM, mapper/cartucho, barramento de memória, portas de I/O e VDP; avança o VDP pelo número de T-states de cada instrução executada e sincroniza a linha INT na fronteira de instrução.
+- VDP.lua: VDP SMS com 16 KiB VRAM, 32 bytes CRAM, registradores R0-R10, portas de dados/controle, renderização Mode 4, sprites, VINT/HINT e relógio agregado NTSC/PAL.
+- PSG.lua: PSG SN76489 determinístico com três canais de tom, ruído tonal/branco/periódico, escrita latch/data, atenuação, clock /16 e captura PCM mono opcional.
+- ControllerPorts.lua: dois joypads digitais ativos em nível baixo, portas $DC/$DD, controle TH via $3F e endereços espelhados SMS.
+- Machine.lua: instancia CPU, RAM, mapper/cartucho, barramentos, VDP, PSG e controles; avança os dispositivos pelo total agregado de T-states de cada instrução.
 - Z80Registers.lua: pares primários/alternativos, IX/IY, SP/PC/WZ, I/R e estado IFF1/IFF2/IM.
 - Z80ALU.lua: helpers puros de 8 bits para aritmética, comparação e lógica, retornando resultado e flags.
 - Z80CPU.lua: executor incremental de instruções base e de uma fatia do grupo ED, usando register file, ULA, barramento de memória e I/O opcional.
@@ -41,7 +43,7 @@ Cada step executa uma instrução completa e retorna o total agregado de T-state
 
 O executor não é um Z80 completo nem ciclo-a-ciclo. Ainda faltam a maior parte dos grupos CB/ED/DD/FD, operações de 16 bits ADC/SBC, rotações e deslocamentos prefixados, instruções de bloco, callbacks de cada M-cycle, wait states, comportamento Q e validação adicional de flags/ciclos. A fatia ED atual implementa apenas IN/OUT (C) e IM 0/1/2. O executor também aceita pedidos externos de INT/NMI, implementa prioridade NMI, retorno de HALT e atraso de EI.
 
-Os opcodes não implementados geram erro explícito. HALT permanece ativo até receber uma NMI ou uma INT habilitada por IFF1. O chamador pode solicitar interrupções latched por requestNMI()/requestInterrupt(dataBusByte) ou fornecer uma linha INT de nível por setInterruptLine(). O VDP expõe syncCPUInterrupt(cpu) para sincronizar seu estado de frame/IE0 com a linha INT; a fonte de temporização do VBlank ainda precisa ser implementada.
+Os opcodes não implementados geram erro explícito. HALT permanece ativo até receber uma NMI ou uma INT habilitada por IFF1. O chamador pode solicitar interrupções latched por requestNMI()/requestInterrupt(dataBusByte) ou fornecer uma linha INT de nível por setInterruptLine(). O VDP expõe syncCPUInterrupt(cpu) e gera pedidos VINT/HINT a partir do relógio agregado de scanlines. A linha INT é sincronizada no final do avanço de cada instrução; ainda não há aceitação de interrupção por M-cycle.
 
 ## VDP: interface CPU, memória e renderização Mode 4
 
@@ -88,17 +90,35 @@ Quando `cpu` é passado, a linha INT é sincronizada no final de cada chamada de
 
 Ainda faltam modos de 224/240 linhas, timing HCounter/ciclo-a-ciclo, wait states reais durante display ativo, atualização de imagem via EditableImage e integração com Color3. A imagem é fornecida como índices de paleta, não como objeto gráfico Roblox.
 
+## PSG SN76489
+
+`PSG.lua` implementa o modelo determinístico de quatro canais do Master System:
+- Três geradores de onda quadrada com divisor de 10 bits; o valor zero representa período 1024. A frequência idealizada é aproximadamente 3.579.545/(32×divisor) Hz.
+- Um canal de ruído que seleciona três divisores fixos ou o clock do terceiro tom. O registrador de ruído seleciona ruído branco ou a sequência periódica do SN76489.
+- Escrita latch/data compatível com `%1cctdddd` e `%0-DDDDDD`; a seleção de registrador permanece ativa após bytes de continuação e os nibbles de tom são aplicados imediatamente.
+- Quatro atenuadores de 4 bits: 0 é volume máximo e 15 é silêncio. A tabela de mixagem usa degraus aproximados de 2 dB, normalizados para mono.
+- O clock de entrada é derivado dos T-states por um divisor interno de 16. O LFSR SMS é modelado com 16 bits e taps 0/3; variantes SG-1000/15-bit não são selecionadas por este modelo.
+- `advanceTStates()` avança o relógio sem dependência Roblox. `getMonoSample()` devolve a mistura normalizada atual. Se `sampleRate` for configurado, amostras mono são capturadas num buffer circular limitado e podem ser retiradas por `drainSamples()`.
+
+O mixer é uma aproximação digital, não uma reprodução analógica calibrada. A chamada CPU→PSG ocorre durante a execução da instrução, mas o scheduler atual avança o PSG apenas depois da instrução inteira; a ordem exata do write no ciclo de I/O, aliasing, filtros/nível DC e pequenas diferenças de silício continuam pendentes. O buffer de amostras é uma saída PCM lógica, ainda sem ponte para a API de áudio do Roblox.
+
+## Portas dos controles
+
+`ControllerPorts.lua` expõe os botões Up/Down/Left/Right/Button1/Button2 de P1 e P2. Portas $DC/$DD são ativas em nível baixo e suportam espelhamento padrão ($DC em portas pares $C0-$FE, $DD em ímpares $C1-$FF); escritas em $3F e espelhos ímpares $01-$3F atualizam direção/nível de TH. O padrão é todas as linhas como entrada e não pressionadas. A camada pode ser alimentada por `setButton(player, button, pressed)` ou por `Machine:setControllerButton(...)`.
+
+A implementação atual cobre o joypad digital padrão e leitura básica dos níveis TH; Light Phaser, Sports Pad, reset físico, sinais de TR e protocolos avançados de periféricos ainda não estão modelados.
+
 ## Testes
 
-MachineTests cobre a montagem do console completo, CPU escrevendo no VDP pelas portas reais, sincronização do clock CPU/VDP, reset de componentes, perfil PAL/SMS1 e VINT chegando à CPU. VDPTests cobre VRAM/CRAM, protocolo de portas, status/IRQ, escrita via CPU, renderização de fundo Mode 4 e sprites: SAT/terminador, 8×8 e 8×16, zoom, shift, limite de oito, overflow, colisão e composição por prioridade. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
+MachineTests cobre a montagem do console completo, CPU escrevendo no VDP/PSG, sincronização de relógios, reset de componentes, perfil PAL/SMS1, VINT na CPU, amostras PCM e leitura de controles. PSGTests cobre protocolo latch/data, frequência/volume, ruído e LFSR, divisor de clock, mixer, captura PCM e overflow do buffer. ControllerPortsTests cobre estados ativos-baixos, P1/P2, espelhos $DC/$DD/$3F e linhas TH. VDPTests cobre VRAM/CRAM, protocolo de portas, status/IRQ, escrita via CPU, renderização de fundo Mode 4 e sprites: SAT/terminador, 8×8 e 8×16, zoom, shift, limite de oito, overflow, colisão e composição por prioridade. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
 
-## Componentes planejados
+## Próximos componentes
 
 - CPU Z80 completa com prefixos, interrupções e temporização por ciclos T
-- dispositivos concretos no espaço de I/O: portas de VDP, PSG, controle e integração das interrupções
 - cartucho, detecção de cabeçalho, RAM de cartucho e mappers adicionais
-- VDP e renderização de scanlines/frames
-- PSG SN76489 e FM YM2413 opcional
+- VDP cycle-accurate, HCounter e wait states
+- saída visual via EditableImage e ponte de áudio PCM para APIs Roblox
+- FM/YM2413 opcional e revisão de fidelidade do PSG
 
 Regra: este módulo não deve depender de Players, Workspace ou UI. Expor interfaces explícitas para entrada, vídeo e áudio.
 
@@ -106,12 +126,13 @@ Nenhum componente de hardware é considerado completo até possuir testes de ins
 
 ## Máquina SMS integrada
 
-`Machine.new(romBytes, options)` cria uma instância independente do console com RAM, mapper Sega, barramento de memória, barramento de I/O, VDP e CPU Z80. Opções atuais: `region = "ntsc" | "pal"`, `hardwareProfile = "sms1" | "sms2"`, `ramFillValue`, `unmappedIOValue` e estado inicial opcional em `cpuState`.
+`Machine.new(romBytes, options)` cria uma instância independente com RAM, mapper Sega, barramentos, VDP, PSG, controles e CPU Z80. Opções atuais: `region = "ntsc" | "pal"`, `hardwareProfile = "sms1" | "sms2"`, `ramFillValue`, `unmappedIOValue`, `sampleRate`, `sampleBufferCapacity` e estado inicial opcional em `cpuState`.
 
-- `step()` executa uma instrução Z80 completa ou acknowledge de interrupção, avança o VDP pelo mesmo total agregado de T-states e sincroniza a linha INT.
-- `runFor(tStateBudget)` executa instruções inteiras até atingir ou ultrapassar o orçamento, avançando CPU e VDP em conjunto.
-- `reset(cpuState?)` restaura CPU, VDP, mapper, RAM e relógio sem perder o mapeamento das portas de I/O.
+- `step()` executa uma instrução Z80 completa ou acknowledge, avança VDP e PSG pelo total agregado de T-states e sincroniza a linha INT.
+- `runFor(tStateBudget)` executa instruções inteiras até atingir ou ultrapassar o orçamento, avançando CPU e dispositivos em conjunto.
+- `reset(cpuState?)` restaura CPU, VDP, PSG, controles, mapper, RAM e relógio sem perder os mapeamentos de I/O.
+- `drainAudioSamples(maxSamples?)` retira amostras PCM mono se `sampleRate` foi configurado; `setControllerButton(player, button, pressed)` encaminha uma entrada de joypad.
 - `getVideoFrame()` retorna o frame de índices de paleta Mode 4 e a máscara de prioridade, sem dependência de EditableImage/Color3.
-- `getSnapshot()` fornece relógios, registradores e estado do vídeo para diagnóstico.
+- `getSnapshot()` fornece relógios, registradores, vídeo, áudio e controles para diagnóstico.
 
-A máquina integra os dispositivos, mas a temporização continua instrução-granular: o VDP avança após cada instrução inteira, então uma linha/IRQ pode ser percebida pela CPU na próxima fronteira de instrução. Ainda não há espera de barramento, callback de M-cycle, clock de PSG, entrada de controles, memory control ports ou apresentação em Roblox.
+A máquina integra os dispositivos no nível de instruções, não de M-cycles: uma escrita em I/O é aplicada durante `Z80CPU:step()`, e os relógios de VDP/PSG avançam pelo total agregado após a instrução. Não há ainda espera de barramento, memory control ports, áudio analógico nem apresentação em EditableImage/Roblox.
