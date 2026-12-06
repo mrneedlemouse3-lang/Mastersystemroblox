@@ -19,7 +19,7 @@ Com o projeto sincronizado pelo Rojo e aberto no Roblox Studio, execute no Comma
     assert(tests.run())
     print("Gearsystem Core tests passed")
 
-O executor chama MemoryTests, SegaMapperTests, BusTests, Z80ALUTests e Z80RegistersTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
+O executor chama MemoryTests, SegaMapperTests, BusTests, Z80ALUTests, Z80RegistersTests e Z80CPUTests em sequência. Cada suíte também pode ser executada individualmente, requerendo o respectivo ModuleScript na pasta ServerStorage/GearsystemTests e chamando sua função run().
 
 ## Cobertura atual
 
@@ -28,9 +28,10 @@ O executor chama MemoryTests, SegaMapperTests, BusTests, Z80ALUTests e Z80Regist
 - Barramento: separação entre cartucho e RAM, espelhamento de RAM e escrita simultânea dos registradores do mapper na RAM.
 - ULA Z80 de 8 bits: ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC; verifica resultado, flags S/Z/Y/H/X/PV/N/C, carry preservado e casos de overflow/half-carry. A suíte percorre exaustivamente todos os pares de operandos de 8 bits e os dois valores de carry para ADD/SUB.
 - Registradores Z80: pares primários/alternativos, bytes altos/baixos, IX/IY/WZ, EX AF, EXX, contador R, IFF1/IFF2, IM 0/1/2, reset e snapshot.
+- Executor Z80: instruções básicas de LD, ALU, INC/DEC, ADD HL,rr, saltos, chamadas/retornos, stack, RST, HALT, DI/EI e ciclos T agregados. Inclui teste de opcodes não implementados falhando explicitamente.
 
 ## Critério de aprovação
 
 Os módulos retornam uma tabela com a função run e usam assert para falhar na primeira divergência. Um teste só deve ser marcado como aprovado depois de ser executado em Luau CLI ou Roblox Studio. Até lá, os arquivos são testes escritos e revisados estaticamente, não resultados de execução.
 
-A compatibilidade com jogos reais exige testes adicionais de CPU, cartucho, VDP, áudio e temporização.
+O executor atual mede T-states agregados por instrução; ele ainda não valida os sinais de barramento em cada M-cycle nem wait states. A compatibilidade com jogos reais exige testes adicionais de CPU, cartucho, VDP, áudio e temporização.
