@@ -42,7 +42,7 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 
 O comando de controle é composto por dois bytes. O modo 00 prepara uma leitura de VRAM com prefetch e incremento do endereço; o modo 01 seleciona escrita de VRAM; o modo 10 escreve um dos registradores R0-R10 e também forma o endereço interno; o modo 11 seleciona escrita de CRAM. O acesso de dados limpa a sequência pendente de controle. Leituras da porta de dados usam o read-ahead buffer; escritas de dados atualizam VRAM e o buffer, exceto quando o modo CRAM está selecionado.
 
-O status expõe frame/VBlank pending, sprite overflow e sprite collision; leitura limpa os flags. A linha de interrupção de frame é afirmada quando o pending flag está setado e R1.IE0 está habilitado. O chamador do VDP deve produzir o evento por temporização; a integração automática de scanline/VBlank, o contador de linha, o IRQ por linha, o acesso com wait states e o renderizador Mode 4 ainda estão pendentes.
+O status expõe frame/VBlank pending, sprite overflow e sprite collision; leitura limpa os flags. A linha de interrupção de frame é afirmada quando o pending flag está setado e R1.IE0 está habilitado. `syncCPUInterrupt(cpu)` transmite esse estado para a entrada INT sensível a nível do Z80 (barramento de dados padrão $FF/RST $38 em IM 0). O chamador deve sincronizar após mudanças do VDP antes da próxima oportunidade de atendimento da CPU. A geração automática de VBlank/scanline, o contador de linha, IRQ por linha, acesso com wait states e renderizador Mode 4 ainda estão pendentes.
 
 ## Mapa inicial de portas I/O do Master System
 
