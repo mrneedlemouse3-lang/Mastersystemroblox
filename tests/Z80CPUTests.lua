@@ -683,11 +683,11 @@ local function run()
         local cases = {
             { 0x4A, 0x0100, "ADC HL,BC" },
             { 0x5A, 0x0200, "ADC HL,DE" },
-            { 0x6A, 0x1000, "ADC HL,HL" },
+            { 0x6A, 0x4000, "ADC HL,HL" },
             { 0x7A, 0x0300, "ADC HL,SP" },
             { 0x42, 0x0100, "SBC HL,BC" },
             { 0x52, 0x0200, "SBC HL,DE" },
-            { 0x62, 0x1000, "SBC HL,HL" },
+            { 0x62, 0x4000, "SBC HL,HL" },
             { 0x72, 0x0300, "SBC HL,SP" },
         }
         for _, item in ipairs(cases) do
@@ -731,6 +731,23 @@ local function run()
         expectEqual(registers:get16("WZ"), 0x3001, "LD BC,(nn) WZ")
     end
 
+    -- The ED absolute pair transfer family also includes SP.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0x73, [2] = 0x00, [3] = 0x31, -- LD ($3100),SP
+            [4] = 0xED, [5] = 0x7B, [6] = 0x00, [7] = 0x31, -- LD SP,($3100)
+        }, { SP = 0xD123 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 20, "LD (nn),SP T-states")
+        expectEqual(memory[0x3100], 0x23, "LD (nn),SP low byte")
+        expectEqual(memory[0x3101], 0xD1, "LD (nn),SP high byte")
+        expectEqual(registers:get16("WZ"), 0x3101, "LD (nn),SP WZ")
+        registers:set16("SP", 0)
+        expectEqual(cpu:step(), 20, "LD SP,(nn) T-states")
+        expectEqual(registers:get16("SP"), 0xD123, "LD SP,(nn) result")
+        expectEqual(registers:get16("WZ"), 0x3101, "LD SP,(nn) WZ")
+    end
+
     -- NEG computes 0-A, including the signed $80 edge case and all flags.
     do
         local cpu = createMachine({ [0] = 0xED, [1] = 0x44 }, { AF = 0x0180 })
@@ -738,6 +755,21 @@ local function run()
         expectEqual(cpu:step(), 8, "NEG T-states")
         expectEqual(registers:get8("A"), 0xFF, "NEG result")
         expectEqual(registers:get8("F"), 0xBB, "NEG flags")
+    end
+
+    -- RETI shares the same CPU return/flip-flop restore path; a daisy-chain
+    -- peripheral notification is not yet modeled by this core.
+    do
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0x4D,
+            [0xD100] = 0x78, [0xD101] = 0x56,
+        }, { SP = 0xD100, IFF1 = false, IFF2 = true })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 14, "RETI T-states")
+        expectEqual(registers:get16("PC"), 0x5678, "RETI return address")
+        expectEqual(registers:get16("WZ"), 0x5678, "RETI WZ")
+        expectEqual(registers.IFF1, true, "RETI restores IFF1")
+        expectEqual(registers.IFF2, true, "RETI preserves IFF2")
     end
 
     -- RETN restores IFF1 from IFF2 and returns through the normal stack.
