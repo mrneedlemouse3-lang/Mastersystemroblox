@@ -2,6 +2,7 @@
 local testRoot = game:GetService("ServerStorage"):WaitForChild("GearsystemTests")
 
 local testModules = {
+    "CartridgeHeaderTests",
     "MemoryTests",
     "SegaMapperTests",
     "BusTests",
