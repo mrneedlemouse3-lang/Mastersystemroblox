@@ -1580,6 +1580,11 @@ local function run()
             SP = 0xD000,
         })
         local registers = cpu:getRegisters()
+        -- PUSH IX / POP IY are net-neutral for SP; EX (SP),IX then swaps
+        -- against this independent word already present at the restored SP.
+        memory[0xD000] = 0x78
+        memory[0xD001] = 0x56
+
         expectEqual(cpu:step(), 15, "PUSH IX T-states")
         expectEqual(registers:get16("SP"), 0xCFFE, "PUSH IX SP")
         expectEqual(memory[0xCFFE], 0x34, "PUSH IX low byte")
