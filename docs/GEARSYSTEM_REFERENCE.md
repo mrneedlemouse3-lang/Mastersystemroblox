@@ -61,3 +61,12 @@ A tabela de ciclos foi conferida conceitualmente com as tabelas do upstream, mas
 A ULA Luau agora inclui DAA (ajuste decimal após operações BCD) e as rotações não prefixadas RLCA, RRCA, RLA e RRA. DAA usa N/H/C como entrada, recalcula H e paridade, e preserva N no caminho de subtração. As rotações do acumulador preservam S/Z/PV, limpam H/N, atualizam C e obtêm X/Y do novo A. Esses helpers são implementações independentes em Luau; não foram copiados de código-fonte C++ do upstream.
 
 Z80ALUTests verifica as decisões de DAA para todos os 256 valores de A e oito combinações N/H/C, bem como as quatro rotações para todos os valores de A e ambos os estados de carry. Z80CPUTests contém exemplos integrados dos caminhos BCD de soma e subtração e das quatro instruções de rotação. Os testes permanecem não executados até haver um runtime Luau/Roblox Studio disponível.
+
+
+## Atualização de implementação — barramento de I/O e CPU
+
+A camada Luau agora inclui `IOPortBus.lua`, separada do barramento de memória. Ela oferece mapeamento de handlers por porta de 8 bits, conserva o endereço de I/O de 16 bits ao chamar os dispositivos e retorna um valor open-bus configurável (padrão $FF) para portas sem handler.
+
+O executor Z80 foi conectado a esse contrato por um terceiro argumento opcional em `Z80CPU.new(memoryBus, initialState, ioBus)`. Foram adicionadas `IN A,(n)`, `OUT (n),A`, `IN r,(C)`, a forma sem registrador `IN (C)`, `OUT (C),r`, `OUT (C),0` e as instruções `IM 0/1/2`. Os ciclos agregados implementados são 11 T-states para IN/OUT imediatos, 12 para IN/OUT (C) e 8 para IM. Para IN r,(C), as flags S/Z/PV/X/Y derivam do byte lido, H/N são limpas e C é preservada; IN A,(n) não altera flags.
+
+O mapa documentado de portas $3E, $3F, $7E, $7F, $BE, $BF, $DC e $DD foi acrescentado à arquitetura como referência para drivers futuros. Nenhum handler concreto de VDP, PSG, memory control ou gamepad está conectado ainda. A implementação do I/O bus e as novas verificações de CPU permanecem testes escritos/revisados, não executados em runtime Luau nesta sessão.
