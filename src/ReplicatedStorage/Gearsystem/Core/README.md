@@ -44,7 +44,7 @@ Os opcodes não implementados geram erro explícito. HALT permanece ativo até r
 
 ## VDP: interface CPU, memória e renderização Mode 4
 
-A implementação CPU-facing do VDP mantém VRAM de 16 KiB, CRAM de 32 bytes, registradores R0-R10, endereço de 14 bits, latch de dois bytes, modos de acesso e buffer de leitura antecipada.
+A implementação CPU-facing do VDP mantém VRAM de 16 KiB, CRAM de 32 bytes, registradores R0-R10, endereço de 14 bits, latch de dois bytes, modos de acesso e buffer de leitura antecipada. A criação aceita `VDP.new({ hardwareProfile = "sms1" })` ou `VDP.new({ hardwareProfile = "sms2" })`; o padrão é SMS2.
 
 - Porta $BE: leitura usa read-ahead buffer; escrita grava VRAM nos modos que não sejam CRAM e atualiza o buffer; em modo CRAM grava seis bits por entrada nos 32 bytes.
 - Porta $BF: duas escritas formam comandos de endereço/operação ou escrita em R0-R10. Leitura do status e acesso à porta de dados cancelam uma sequência incompleta.
@@ -66,8 +66,8 @@ O renderizador cobre a resolução padrão de 256×192:
 
 - `renderSpriteLine(scanline)` avalia a SAT de até 64 sprites, respeitando o terminador $D0 e o limite de oito sprites intersectando uma linha. A tabela Y ocupa os primeiros 64 bytes; pares X/padrão começam em SAT+$80.
 - R5 seleciona a base da SAT; R6 seleciona a metade de VRAM usada pelos padrões de sprite.
-- R1 seleciona altura 8×8/8×16 e magnificação 1×/2×. R0 bit 3 desloca todos os sprites oito pixels à esquerda.
-- Sprites usam sempre a segunda paleta (índices 17–31); cor zero é transparente. Em 8×16, o índice de padrão é alinhado a um número par e a metade inferior usa o tile seguinte.
+- R1 seleciona altura 8×8/8×16 e a magnificação 1×/2×. R0 bit 3 desloca todos os sprites oito pixels à esquerda e bit 5 mascara visualmente a coluna esquerda. O perfil SMS1 amplia horizontalmente somente os quatro primeiros sprites do buffer por linha, enquanto SMS2 amplia os oito; ambos mantêm a ampliação vertical.
+- Sprites usam sempre a segunda paleta (índices 17–31); cor zero é transparente. A máscara de coluna esquerda oculta pixels de sprite nessa região, mas a avaliação SAT/overflow continua ocorrendo com o display desabilitado; colisão não é gerada quando a saída do display está desabilitada. Em 8×16, o índice de padrão é alinhado a um número par e a metade inferior usa o tile seguinte.
 - Entradas anteriores da SAT têm prioridade visual sobre as posteriores. Sobreposição de pixels opacos sinaliza colisão. O nono sprite intersectando a linha sinaliza overflow; o primeiro índice recusado também fica disponível no snapshot de depuração.
 - `renderFrame()` compõe fundo e sprites, deixando pixels de fundo com prioridade cobrirem sprites.
 
