@@ -18,6 +18,7 @@ local Z80Registers = require(script.Parent:WaitForChild("Z80Registers"))
 local Z80ALU = require(script.Parent:WaitForChild("Z80ALU"))
 
 local FLAG = Z80ALU.Flags
+local FLAG_XY = bit32.bor(FLAG.X, FLAG.Y)
 local BYTE_REGISTERS = { "B", "C", "D", "E", "H", "L", false, "A" }
 local PAIR_REGISTERS = { "BC", "DE", "HL", "SP" }
 local STACK_PAIRS = { "BC", "DE", "HL", "AF" }
@@ -49,6 +50,12 @@ end
 
 local function hasFlag(flags, flag)
     return bit32.band(flags, flag) ~= 0
+end
+
+local function qDerivedUndocumentedFlags(qValue, previousFlags, accumulator)
+    -- Zilog NMOS behavior: X/Y = ((Q XOR F) OR A) & $28.
+    local value = bit32.bor(bit32.bxor(qValue, previousFlags), accumulator)
+    return bit32.band(value, FLAG_XY)
 end
 
 local function setFlag(flags, flag, enabled)
@@ -87,6 +94,8 @@ function Z80CPU.new(bus, initialState, ioBus)
     self.intLineAsserted = false
     self.intLineDataBusByte = 0xFF
     self.eiDelay = 0
+    self.q = 0
+    self.qForCurrentInstruction = 0
     return self
 end
 
@@ -99,6 +108,8 @@ function Z80CPU:reset(initialState)
     self.intLineAsserted = false
     self.intLineDataBusByte = 0xFF
     self.eiDelay = 0
+    self.q = 0
+    self.qForCurrentInstruction = 0
 end
 
 function Z80CPU:requestNMI()
@@ -141,6 +152,10 @@ end
 
 function Z80CPU:getTotalTStates()
     return self.totalTStates
+end
+
+function Z80CPU:getQ()
+    return self.q
 end
 
 function Z80CPU:isHalted()
@@ -1303,8 +1318,8 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         local value = registers:get8("A")
         local flags = bit32.band(registers:get8("F"), bit32.bor(FLAG.S, FLAG.Z, FLAG.PV))
         flags = bit32.bor(flags, FLAG.C)
-        flags = setFlag(flags, FLAG.X, hasFlag(value, FLAG.X))
-        flags = setFlag(flags, FLAG.Y, hasFlag(value, FLAG.Y))
+        flags = bit32.bor(flags,
+            qDerivedUndocumentedFlags(self.qForCurrentInstruction, oldFlags, value))
         registers:set8("F", flags)
         return 4
     elseif opcode == 0x3F then
@@ -1317,8 +1332,8 @@ function Z80CPU:_execute(opcode, opcodeAddress)
         else
             flags = bit32.bor(flags, FLAG.C)
         end
-        flags = setFlag(flags, FLAG.X, hasFlag(value, FLAG.X))
-        flags = setFlag(flags, FLAG.Y, hasFlag(value, FLAG.Y))
+        flags = bit32.bor(flags,
+            qDerivedUndocumentedFlags(self.qForCurrentInstruction, oldFlags, value))
         registers:set8("F", flags)
         return 4
     end
@@ -1434,6 +1449,8 @@ end
 function Z80CPU:step()
     local interruptCycles = self:_servicePendingInterrupt()
     if interruptCycles ~= nil then
+        self.q = 0
+        self.qForCurrentInstruction = 0
         self.totalTStates = self.totalTStates + interruptCycles
         return interruptCycles
     end
@@ -1443,12 +1460,32 @@ function Z80CPU:step()
         local haltAddress = wrap16(self.registers:get16("PC") - 1)
         self.bus:read(haltAddress)
         self.registers:incrementRefreshRegister()
+        self.q = 0
+        self.qForCurrentInstruction = 0
         self.totalTStates = self.totalTStates + 4
         return 4
     end
 
     local opcode, opcodeAddress = self:_fetchOpcode()
+    local previousQ = self.q
+    -- Prefix M1 cycles clear the pending Q state before the final operation.
+    -- This matters for DD/FD SCF/CCF aliases, where the prefix is the previous
+    -- non-flag-writing operation from the decoder's point of view.
+    if opcode == 0xCB or opcode == 0xED
+        or opcode == 0xDD or opcode == 0xFD then
+        previousQ = 0
+    end
+
+    self.qForCurrentInstruction = previousQ
+    local flagWriteCount = self.registers:getFlagWriteCount()
     local cycles = self:_execute(opcode, opcodeAddress)
+    if self.registers:getFlagWriteCount() ~= flagWriteCount then
+        self.q = self.registers:get8("F")
+    else
+        self.q = 0
+    end
+    self.qForCurrentInstruction = 0
+
     if self.eiDelay > 0 then
         self.eiDelay = self.eiDelay - 1
     end
