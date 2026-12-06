@@ -35,9 +35,9 @@ Cada step executa uma instrução completa e retorna o total agregado de T-state
 
 ## Limitações explícitas do executor
 
-O executor não é um Z80 completo nem ciclo-a-ciclo. Ainda faltam CB/ED/DD/FD, operações de 16 bits ADC/SBC, rotações e deslocamentos dos grupos prefixados, instruções de bloco, I/O, reconhecimento/atendimento de INT e NMI, atraso de EI, callbacks de cada M-cycle, wait states, comportamento Q e algumas regras de flags/ciclos não documentadas.
+O executor não é um Z80 completo nem ciclo-a-ciclo. Ainda faltam CB/ED/DD/FD, operações de 16 bits ADC/SBC, rotações e deslocamentos dos grupos prefixados, instruções de bloco, I/O, prefixos CB/ED/DD/FD, operações de 16 bits ADC/SBC, rotações prefixadas, instruções de bloco, I/O, callbacks de cada M-cycle, wait states, comportamento Q e validação adicional de flags/ciclos. O executor agora aceita pedidos externos de INT/NMI, implementa IM 0 (opcode RST fornecido pelo barramento, com padrão SMS RST $38), IM 1, IM 2, prioridade NMI, retorno de HALT e atraso de EI.
 
-Os opcodes não implementados geram erro explícito. HALT permanece ativo porque o controlador de interrupções ainda não existe. DI/EI atualizam IFF1/IFF2, mas ainda não existe arbitragem de interrupções.
+Os opcodes não implementados geram erro explícito. HALT permanece ativo até receber uma NMI ou uma INT habilitada por IFF1. O chamador do núcleo deve solicitar interrupções por requestNMI() e requestInterrupt(dataBusByte); a temporização e a geração do sinal pelo VDP ainda precisam ser integradas.
 
 ## Testes
 
