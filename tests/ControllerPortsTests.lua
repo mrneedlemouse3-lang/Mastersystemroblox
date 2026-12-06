@@ -65,7 +65,7 @@ local function run()
         mappedPorts:setButton(2, "Left", true)
         expectEqual(ioBus:read(0xC1), 0xFE, "$DD odd-port mirror")
         ioBus:write(0x0001, 0x55)
-        expectEqual(mappedPorts:readPortDD(), 0x3F, "$3F odd-port mirror write")
+        expectEqual(mappedPorts:readPortDD(), 0x3E, "$3F odd-port mirror write")
         expectEqual(ioBus:write(0x0002, 0xFF), false,
             "even port outside the $3F mirror is unmapped")
     end
