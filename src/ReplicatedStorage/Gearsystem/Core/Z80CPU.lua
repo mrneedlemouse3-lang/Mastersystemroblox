@@ -312,8 +312,8 @@ function Z80CPU:_relativeJump(displacement)
     self.registers:set16("WZ", destination)
 end
 
-function Z80CPU:_executeCB(prefixAddress)
-    local cbOpcode, opcodeAddress = self:_fetchOpcode()
+function Z80CPU:_executeCB()
+    local cbOpcode = self:_fetchOpcode()
     local group = math.floor(cbOpcode / 0x40)
     local operation = math.floor(cbOpcode / 8) % 8
     local registerCode = cbOpcode % 8
@@ -404,7 +404,7 @@ function Z80CPU:_execute(opcode, opcodeAddress)
 
     -- Z80 extended instruction groups.
     if opcode == 0xCB then
-        return self:_executeCB(opcodeAddress)
+        return self:_executeCB()
     elseif opcode == 0xED then
         return self:_executeED(opcodeAddress)
     end
