@@ -117,6 +117,9 @@ local function newFixture(options)
     end
     function bridge:requestReplaySnapshot()
         self.requests = self.requests + 1
+        if type(options.onRequest) == "function" then
+            options.onRequest(self)
+        end
         if options.requestResult == false then
             return false, options.requestReason or "replay_denied"
         end
