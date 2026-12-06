@@ -195,6 +195,16 @@ local function run()
     expectEqual(sender.inputState.Button1, false,
         "action button one release reaches SessionInputSender")
 
+    for _, button in ipairs({ "Left", "Right", "Button2" }) do
+        local physicalInput = { KeyCode = button }
+        service:fire("HouseOne_" .. button, "Begin", physicalInput)
+        expectEqual(sender.inputState[button], true,
+            button .. " action drives its own controller button")
+        service:fire("HouseOne_" .. button, "End", physicalInput)
+        expectEqual(sender.inputState[button], false,
+            button .. " action releases its own controller button")
+    end
+
     -- An inactive sender remembers physical state without sending. refresh()
     -- can reconcile a still-held key after a later active-player snapshot.
     sender.active = false

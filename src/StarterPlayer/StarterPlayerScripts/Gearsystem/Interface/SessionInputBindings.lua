@@ -186,10 +186,11 @@ function SessionInputBindings:bind()
     end
 
     for _, button in ipairs(BUTTONS) do
-        local actionName = self.actionNames[button]
+        local boundButton = button
+        local actionName = self.actionNames[boundButton]
         local callback = function(receivedActionName, inputState, inputObject)
             return self:_onAction(
-                button,
+                boundButton,
                 receivedActionName,
                 inputState,
                 inputObject
@@ -201,7 +202,7 @@ function SessionInputBindings:bind()
             actionName,
             callback,
             self.createTouchButtons,
-            table.unpack(self.keyMap[button])
+            table.unpack(self.keyMap[boundButton])
         )
         if not bound then
             self:_unbindBoundActions()
@@ -212,7 +213,7 @@ function SessionInputBindings:bind()
         table.insert(self.boundButtons, button)
 
         if self.createTouchButtons then
-            local touchOptions = self.touchButtonOptions[button]
+            local touchOptions = self.touchButtonOptions[boundButton]
             if type(touchOptions) == "table" then
                 if type(touchOptions.title) == "string"
                     and type(self.contextActionService.SetTitle) == "function" then
