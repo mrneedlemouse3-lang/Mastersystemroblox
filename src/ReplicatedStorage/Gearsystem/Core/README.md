@@ -182,7 +182,7 @@ Nenhum componente de hardware é considerado completo até possuir testes de ins
 - `reset(cpuState?)` restaura CPU, VDP, PSG, controles, MemoryControl, mapper, RAM e relógio sem perder os mapeamentos de I/O.
 - `drainAudioSamples(maxSamples?)` retira amostras PCM mono se `sampleRate` foi configurado; `setControllerButton(player, button, pressed)` encaminha uma entrada de joypad.
 - `getVideoFrame()` retorna o frame de índices de paleta Mode 4 e a máscara de prioridade, sem dependência de EditableImage/Color3.
-- `getSnapshot()` fornece relógios, registradores, estado do mapper/SRAM, vídeo, áudio, MemoryControl e controles para diagnóstico.
+- `getSnapshot()` fornece relógios, registradores, latch Q, estado do mapper/SRAM, vídeo, áudio, MemoryControl e controles. Também retorna `cartridge` (metadata bruto do TMR SEGA) e `cartridgeChecksum` (resultado independente `verified`/`mismatch`/`incomplete`/`not_checked`); listas e intervalos são cópias defensivas.
 
 A máquina integra os dispositivos no nível de instruções, não de M-cycles: uma escrita em I/O é aplicada durante `Z80CPU:step()`, e os relógios de VDP/PSG avançam pelo total agregado após a instrução. Ainda não há BIOS ou slots card/expansão reais, persistência de SRAM em DataStore/arquivo, RAM/bancos de cartucho em mappers não-Sega, espera de barramento, áudio analógico nem apresentação em EditableImage/Roblox.
 
