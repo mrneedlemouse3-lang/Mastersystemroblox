@@ -52,7 +52,7 @@ jobs:
           test -x "$compiler"
 
           mapfile -d '' files < <(
-            find src tests -type f \\( -name '*.lua' -o -name '*.luau' \\) -print0 | sort -z
+            find src tests -type f \( -name '*.lua' -o -name '*.luau' \) -print0 | sort -z
           )
 
           if [ "${#files[@]}" -eq 0 ]; then
