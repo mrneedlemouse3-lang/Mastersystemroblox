@@ -64,6 +64,8 @@ local function run()
             "checksum is not falsely reported as validated")
         expectEqual(metadata.productCodeBytes[1], 0x26, "raw product code byte 1")
         expectEqual(metadata.productCodeBytes[2], 0x70, "raw product code byte 2")
+        expectEqual(metadata.productCode, "27026", "decoded product code")
+        expectEqual(metadata.productCodeValid, true, "valid product BCD")
         expectEqual(metadata.productCodeExtraNibble, 2, "product code high nibble")
         expectEqual(metadata.version, 1, "header version nibble")
         expectEqual(#metadata.warnings, 0, "valid metadata has no warnings")
@@ -142,6 +144,33 @@ local function run()
             "unknown region warning")
         assert(containsWarning(metadata, "Unknown TMR SEGA ROM size"),
             "unknown size warning")
+    end
+
+    -- The packed-BCD product code uses the extra nibble as a decimal
+    -- prefix, while retaining raw bytes. The nibble 5 plus BCD 3412 is 53412.
+    do
+        local rom = makeROM(0x8000, 0x7FF0, 0x4C)
+        rom[0x7FFC + 1] = 0x12
+        rom[0x7FFC + 2] = 0x34
+        rom[0x7FFC + 3] = 0x50
+        local metadata = CartridgeHeader.inspect(rom)
+        expectEqual(metadata.productCode, "53412",
+            "product code prefix and little-endian BCD decode")
+        expectEqual(metadata.productCodeValid, true,
+            "valid packed BCD product code")
+    end
+
+    -- Invalid BCD nibbles do not get converted into a fabricated product ID.
+    do
+        local rom = makeROM(0x8000, 0x7FF0, 0x4C)
+        rom[0x7FFC + 1] = 0xFA
+        local metadata = CartridgeHeader.inspect(rom)
+        expectEqual(metadata.productCode, nil,
+            "invalid BCD product code remains undecoded")
+        expectEqual(metadata.productCodeValid, false,
+            "invalid BCD product code is marked invalid")
+        expectEqual(metadata.productCodeBytes[1], 0xFA,
+            "invalid raw product code byte is still preserved")
     end
 
     -- Known problematic checksum-range size codes are flagged without
