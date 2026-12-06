@@ -12,7 +12,8 @@
 local PSG = {}
 PSG.__index = PSG
 
-local INPUT_CLOCK_HZ = 3579545
+local NTSC_INPUT_CLOCK_HZ = 3579545
+local PAL_INPUT_CLOCK_HZ = 3546893
 local INPUT_DIVIDER = 16
 local MAX_SAMPLE_RATE = 192000
 local DEFAULT_SAMPLE_CAPACITY = 8192
@@ -35,8 +36,8 @@ local function assertInteger(value, minimum, maximum, label)
 end
 
 local function effectiveTonePeriod(value)
-    -- A zero divider represents the longest 10-bit period (1024).
-    return value == 0 and 0x400 or value
+    -- SMS integrated PSG behavior: tone dividers 0 and 1 hold output high.
+    return value
 end
 
 local function copyArray(source)
@@ -47,25 +48,37 @@ local function copyArray(source)
     return result
 end
 
+local function updateToneRegister(self, index, value)
+    self.toneRegisters[index] = value
+    self.toneCounters[index] = effectiveTonePeriod(value)
+    if value <= 1 then
+        self.toneOutputs[index] = true
+    end
+end
+
 function PSG.new(options)
     options = options or {}
     assert(type(options) == "table", "PSG options must be a table")
 
     local sampleRate = options.sampleRate or 0
     assertInteger(sampleRate, 0, MAX_SAMPLE_RATE, "Sample rate")
+    local region = options.region or "ntsc"
+    assert(region == "ntsc" or region == "pal", "PSG region must be ntsc or pal")
 
     local sampleCapacity = options.sampleBufferCapacity or DEFAULT_SAMPLE_CAPACITY
     assertInteger(sampleCapacity, 1, 1048576, "Sample buffer capacity")
 
     local self = setmetatable({}, PSG)
+    self.region = region
+    self.inputClockHz = region == "pal" and PAL_INPUT_CLOCK_HZ or NTSC_INPUT_CLOCK_HZ
     self.toneRegisters = { 0, 0, 0 }
     self.volumeRegisters = { 15, 15, 15, 15 }
     self.noiseRegister = 0
     self.latchedChannel = 0
     self.latchedVolume = false
 
-    self.toneCounters = { 0x400, 0x400, 0x400 }
-    self.toneOutputs = { false, false, false }
+    self.toneCounters = { 0, 0, 0 }
+    self.toneOutputs = { true, true, true }
     self.noiseCounter = 0x10
     self.noiseDividerOutput = false
     self.noiseLfsr = 0x8000
@@ -91,8 +104,8 @@ function PSG:reset()
     self.noiseRegister = 0
     self.latchedChannel = 0
     self.latchedVolume = false
-    self.toneCounters = { 0x400, 0x400, 0x400 }
-    self.toneOutputs = { false, false, false }
+    self.toneCounters = { 0, 0, 0 }
+    self.toneOutputs = { true, true, true }
     self.noiseCounter = 0x10
     self.noiseDividerOutput = false
     self.noiseLfsr = 0x8000
@@ -135,9 +148,9 @@ function PSG:write(value)
             self:_writeNoiseRegister(data)
         else
             local index = self.latchedChannel + 1
-            self.toneRegisters[index] = bit32.bor(
+            updateToneRegister(self, index, bit32.bor(
                 bit32.band(self.toneRegisters[index], 0x3F0), data
-            )
+            ))
         end
         return
     end
@@ -149,10 +162,10 @@ function PSG:write(value)
         self:_writeNoiseRegister(data)
     else
         local index = self.latchedChannel + 1
-        self.toneRegisters[index] = bit32.bor(
+        updateToneRegister(self, index, bit32.bor(
             bit32.band(self.toneRegisters[index], 0x00F),
             bit32.lshift(data, 4)
-        )
+        ))
     end
 end
 
@@ -185,9 +198,15 @@ function PSG:_shiftNoiseLfsr()
 end
 
 function PSG:_clockTone(index)
+    local period = self.toneRegisters[index]
+    if period <= 1 then
+        self.toneOutputs[index] = true
+        return false
+    end
+
     local counter = self.toneCounters[index]
     if counter <= 1 then
-        self.toneCounters[index] = effectiveTonePeriod(self.toneRegisters[index])
+        self.toneCounters[index] = effectiveTonePeriod(period)
         self.toneOutputs[index] = not self.toneOutputs[index]
         return self.toneOutputs[index]
     end
@@ -310,7 +329,7 @@ function PSG:advanceTStates(tStateCount)
     while remaining > 0 do
         local untilPSGClock = INPUT_DIVIDER - self.clockDividerPhase
         local untilSample = math.ceil(
-            (INPUT_CLOCK_HZ - self.samplePhase) / self.sampleRate
+            (self.inputClockHz - self.samplePhase) / self.sampleRate
         )
         local delta = math.min(remaining, untilPSGClock, untilSample)
 
@@ -323,8 +342,8 @@ function PSG:advanceTStates(tStateCount)
             self:_clock()
         end
 
-        if self.samplePhase >= INPUT_CLOCK_HZ then
-            self.samplePhase = self.samplePhase - INPUT_CLOCK_HZ
+        if self.samplePhase >= self.inputClockHz then
+            self.samplePhase = self.samplePhase - self.inputClockHz
             self:_pushSample(self:getMonoSample())
         end
     end
@@ -333,6 +352,8 @@ end
 
 function PSG:getSnapshot()
     return {
+        region = self.region,
+        inputClockHz = self.inputClockHz,
         toneRegisters = copyArray(self.toneRegisters),
         volumeRegisters = copyArray(self.volumeRegisters),
         noiseRegister = self.noiseRegister,
