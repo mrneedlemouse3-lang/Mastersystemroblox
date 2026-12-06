@@ -37,6 +37,22 @@ local function copyState(state)
     return result
 end
 
+local function copyCartridgeMetadata(metadata)
+    local result = {}
+    for key, value in pairs(metadata) do
+        if type(value) == "table" then
+            local listCopy = {}
+            for index, item in pairs(value) do
+                listCopy[index] = item
+            end
+            result[key] = listCopy
+        else
+            result[key] = value
+        end
+    end
+    return result
+end
+
 local function validateTStateBudget(budget)
     assert(type(budget) == "number" and budget % 1 == 0 and budget >= 0,
         "T-state budget must be a non-negative integer")
@@ -141,7 +157,7 @@ function Machine:getSnapshot()
         cpuTotalTStates = self.cpu:getTotalTStates(),
         halted = self.cpu:isHalted(),
         q = self.cpu:getQ(),
-        cartridge = self.cartridge,
+        cartridge = copyCartridgeMetadata(self.cartridge),
         registers = self.cpu:getRegisters():snapshot(),
         mapper = self.mapper:getSnapshot(),
         frameCount = self.vdp.frameCount,
