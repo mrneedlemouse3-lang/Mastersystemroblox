@@ -1,0 +1,66 @@
+name: Luau syntax
+
+on:
+  push:
+    branches:
+      - bootstrap/gearssystem-foundation
+    paths:
+      - "src/**/*.lua"
+      - "tests/**/*.lua"
+      - ".github/workflows/luau-syntax.yml"
+  pull_request:
+    branches:
+      - bootstrap/gearssystem-foundation
+    paths:
+      - "src/**/*.lua"
+      - "tests/**/*.lua"
+      - ".github/workflows/luau-syntax.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: Compile Luau source and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out Gearsystem for Roblox
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out pinned Luau compiler
+        uses: actions/checkout@v4
+        with:
+          repository: luau-lang/luau
+          ref: "0.749"
+          path: .tools/luau-src
+          persist-credentials: false
+
+      - name: Build luau-compile
+        run: |
+          cmake -S .tools/luau-src -B .tools/luau-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build .tools/luau-build --target Luau.Compile.CLI --parallel 2
+
+      - name: Compile every source and test script
+        shell: bash
+        run: |
+          set -euo pipefail
+          compiler=".tools/luau-build/luau-compile"
+          test -x "$compiler"
+
+          mapfile -d '' files < <(
+            find src tests -type f \\( -name '*.lua' -o -name '*.luau' \\) -print0 | sort -z
+          )
+
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No Luau source or test files found."
+            exit 1
+          fi
+
+          for file in "${files[@]}"; do
+            echo "Compiling $file"
+            "$compiler" "$file" >/dev/null
+          done
