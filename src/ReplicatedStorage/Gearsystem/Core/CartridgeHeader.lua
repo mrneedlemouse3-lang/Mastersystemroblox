@@ -90,6 +90,20 @@ function CartridgeHeader.inspect(romBytes)
         return romBytes[offset + relativeOffset + 1]
     end
 
+    for relativeOffset = 0, HEADER_SIZE - 1 do
+        local value = byteAt(relativeOffset)
+        assert(
+            type(value) == "number"
+                and value % 1 == 0
+                and value >= 0
+                and value <= 0xFF,
+            string.format(
+                "TMR SEGA header byte at ROM offset 0x%X must be an integer from 0 to 255",
+                offset + relativeOffset
+            )
+        )
+    end
+
     local regionAndSize = byteAt(15)
     local regionCode = math.floor(regionAndSize / 0x10)
     local romSizeCode = regionAndSize % 0x10
@@ -112,6 +126,11 @@ function CartridgeHeader.inspect(romBytes)
     if declaredSize == nil then
         table.insert(warnings, string.format(
             "Unknown TMR SEGA ROM size code 0x%X", romSizeCode
+        ))
+    elseif romSizeCode == 0x0D or romSizeCode == 0x02 then
+        table.insert(warnings, string.format(
+            "ROM size code 0x%X is known to cause checksum issues in some BIOS versions",
+            romSizeCode
         ))
     elseif declaredSize ~= actualSize then
         -- Real ROM headers may deliberately declare a smaller checksum
