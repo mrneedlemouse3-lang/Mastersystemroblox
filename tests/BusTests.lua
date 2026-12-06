@@ -4,6 +4,7 @@ local Core = ReplicatedStorage:WaitForChild("Gearsystem"):WaitForChild("Core")
 local Memory = require(Core:WaitForChild("Memory"))
 local SegaMapper = require(Core:WaitForChild("SegaMapper"))
 local Bus = require(Core:WaitForChild("Bus"))
+local MemoryControl = require(Core:WaitForChild("MemoryControl"))
 
 local BANK_SIZE = 0x4000
 
@@ -50,6 +51,36 @@ local function run()
 
     expectEqual(bus:write(0x4000, 0x55), false, "ordinary cartridge ROM write")
     expectEqual(bus:read(0x4000), 1, "ROM data remains unchanged")
+
+    -- Port $3E gates the cartridge slot and internal work RAM independently.
+    do
+        local gatedMemory = Memory.new()
+        local gatedMapper = SegaMapper.new(makeBankTaggedROM(4))
+        local memoryControl = MemoryControl.new(0xAB)
+        local gatedBus = Bus.new(gatedMemory, gatedMapper, memoryControl)
+
+        expectEqual(gatedBus:read(0x0000), 0, "enabled cartridge passes ROM data")
+        gatedBus:write(0xC000, 0xA5)
+        memoryControl:write(0xEB) -- Disable cartridge, keep RAM enabled.
+        expectEqual(gatedBus:read(0x0000), 0xFF, "disabled cartridge reads open bus")
+        expectEqual(gatedBus:write(0xFFFD, 3), true,
+            "disabled mapper write still reaches enabled work RAM")
+        expectEqual(gatedMapper:getBankRegister(0), 0,
+            "disabled cartridge does not receive mapper register writes")
+        expectEqual(gatedBus:read(0xDFFD), 3,
+            "mapper register address remains RAM when cartridge is disabled")
+
+        memoryControl:write(0xAB)
+        expectEqual(gatedBus:read(0x0000), 0, "re-enabled cartridge responds")
+
+        memoryControl:write(0xBB) -- Disable internal RAM, keep cartridge enabled.
+        expectEqual(gatedBus:read(0xC000), 0xFF, "disabled RAM reads open bus")
+        expectEqual(gatedBus:write(0xC000, 0x55), false,
+            "disabled RAM rejects writes")
+        memoryControl:write(0xAB)
+        expectEqual(gatedBus:read(0xC000), 0xA5,
+            "reenabling RAM restores the previous contents")
+    end
 
     local noCartridgeBus = Bus.new(Memory.new(), nil)
     expectEqual(noCartridgeBus:read(0x0000), 0xFF, "empty cartridge window")
