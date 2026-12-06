@@ -31,9 +31,10 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 - Memory.lua implementa a RAM de trabalho e seu espelhamento.
 - SegaMapper.lua implementa seleção de bancos ROM de 16 KiB.
 - Bus.lua encaminha leituras para cartucho ou RAM e encaminha escritas do cartucho; na faixa de RAM, também grava no espelho de memória.
+- IOPortBus.lua implementa o espaço independente de I/O Z80 de 16 bits, com dispatch pelos oito bits inferiores, handlers de dispositivos e valor open-bus configurável.
 - Z80Registers.lua mantém os pares primários e alternativos, indexadores, contador R e flip-flops/modo de interrupção.
 - Z80ALU.lua implementa operações aritméticas e lógicas puras de 8 bits e devolve as flags ao processador.
-- Z80CPU.lua conecta os módulos anteriores em um executor incremental de instruções.
+- Z80CPU.lua conecta os módulos anteriores em um executor incremental; aceita um I/O bus opcional para instruções de entrada/saída.
 
 ## CPU Z80: estado do trabalho
 
@@ -43,11 +44,11 @@ A CPU foi iniciada com uma arquitetura em três unidades:
 2. ULA: ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC, com S, Z, Y, H, X, P/V, N e C.
 3. Executor: busca opcodes, atualiza PC/R, lê operandos, utiliza a ULA e o barramento, realiza operações de pilha e retorna o total agregado de T-states.
 
-O subconjunto atual inclui NOP, HALT, LDs básicos, operações de 8 bits, INC/DEC, ADD HL,rr, saltos relativos/absolutos e condicionais, DJNZ, CALL/RET, RST, PUSH/POP, EX, DI/EI, CPL, SCF, CCF, DAA e as rotações RLCA/RRCA/RLA/RRA.
+O subconjunto atual inclui NOP, HALT, LDs básicos, operações de 8 bits, INC/DEC, ADD HL,rr, saltos relativos/absolutos e condicionais, DJNZ, CALL/RET, RST, PUSH/POP, EX, DI/EI, CPL, SCF, CCF, DAA e as rotações RLCA/RRCA/RLA/RRA. Também existem IN A,(n), OUT (n),A, IN r,(C), IN (C), OUT (C),r, OUT (C),0 e IM 0/1/2.
 
 ### Limites do executor
 
-Não é uma CPU Z80 completa nem uma emulação ciclo-a-ciclo. Estão pendentes os prefixos CB/ED/DD/FD, 16-bit ADC/SBC, rotações/deslocamentos prefixados, instruções de bloco, I/O, wait states, callbacks M-cycle, comportamento Q e validação completa de flags/timing. Os opcodes ainda não implementados falham explicitamente. O executor aceita pedidos explícitos de INT/NMI, implementa IM 0/1/2, prioridade NMI, retorno de HALT e atraso de EI; ainda falta ligar os sinais reais do VDP e validar o comportamento ciclo-a-ciclo.
+Não é uma CPU Z80 completa nem uma emulação ciclo-a-ciclo. Estão pendentes a maior parte dos prefixos CB/ED/DD/FD, 16-bit ADC/SBC, rotações/deslocamentos prefixados, instruções de bloco, dispositivos reais no espaço de I/O, wait states, callbacks M-cycle, comportamento Q e validação completa de flags/timing. O I/O bus e o subconjunto de instruções estão disponíveis, mas ainda não foram ligados ao VDP, PSG ou portas de controle. Os opcodes ainda não implementados falham explicitamente. O executor aceita pedidos explícitos de INT/NMI, implementa IM 0/1/2, prioridade NMI, retorno de HALT e atraso de EI; ainda falta ligar os sinais reais do VDP e validar o comportamento ciclo-a-ciclo.
 
 ## Referência externa
 
