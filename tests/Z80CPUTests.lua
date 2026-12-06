@@ -322,6 +322,21 @@ local function run()
         expectEqual(bit32.band(cpRegisters:get8("F"), FLAG.X + FLAG.Y), 0,
             "SCF after CP sources X/Y from A when Q equals F")
 
+        -- CCF after a flag-writing instruction also derives X/Y from A
+        -- alone; its carry/half-carry behavior remains independent of Q.
+        local cpCcf = createMachine({
+            [0] = 0xFE, [1] = 0x28, -- CP $28
+            [2] = 0x3F, -- CCF
+        }, { AF = 0x00BF })
+        local ccfRegisters = cpCcf:getRegisters()
+        expectEqual(cpCcf:step(), 7, "CP before CCF Q test")
+        expectEqual(cpCcf:getQ(), 0xBF, "CP sets Q before CCF")
+        expectEqual(cpCcf:step(), 4, "CCF after flag-writing CP")
+        expectEqual(bit32.band(ccfRegisters:get8("F"), FLAG.X + FLAG.Y), 0,
+            "CCF after CP sources X/Y from A when Q equals F")
+        expectEqual(bit32.band(ccfRegisters:get8("F"), FLAG.H + FLAG.C),
+            FLAG.H, "CCF complements carry and copies old carry into H")
+
         -- A non-flag-writing NOP clears Q. The old F bits then contribute
         -- to X/Y through the OR term in the documented NMOS formula.
         local cpNopScf = createMachine({
