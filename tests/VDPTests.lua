@@ -202,6 +202,44 @@ local function run()
         expectEqual(vdp:isInterruptLineAsserted(), false, "status read deasserts frame interrupt")
     end
 
+    -- VDP VBlank pending plus R1.IE0 drives the CPU's level-sensitive
+    -- INT line; reading status deasserts it before a later interrupt window.
+    do
+        local memoryBus = {}
+        function memoryBus:read(_)
+            return 0x00
+        end
+        function memoryBus:write(_, _)
+            return true
+        end
+
+        local ports = IOPortBus.new()
+        local vdp = VDP.new()
+        vdp:mapToIOBus(ports)
+        local cpu = Z80CPU.new(memoryBus, {
+            IFF1 = true,
+            IFF2 = true,
+            interruptMode = 0,
+        }, ports)
+
+        ports:write(0x00BF, 0x20)
+        ports:write(0x00BF, 0x81) -- Enable frame interrupts in R1.
+        vdp:setFrameInterruptPending(true)
+        vdp:syncCPUInterrupt(cpu)
+        expectEqual(cpu:isINTLineAsserted(), true, "VDP asserts Z80 INT line")
+        expectEqual(cpu:step(), 13, "VDP INT accepted by Z80")
+        expectEqual(cpu:getRegisters():get16("PC"), 0x0038,
+            "VDP INT uses SMS RST $38 vector")
+
+        expectEqual(ports:read(0x00BF), 0x80, "status read reports VBlank")
+        vdp:syncCPUInterrupt(cpu)
+        expectEqual(cpu:isINTLineAsserted(), false, "status read lowers Z80 INT line")
+        cpu:getRegisters():set16("PC", 0)
+        cpu:getRegisters():setInterruptFlipFlops(true, true)
+        expectEqual(cpu:step(), 4, "cleared VDP line does not cause a stale INT")
+        expectEqual(cpu:getRegisters():get16("PC"), 1, "CPU resumes normal instruction fetch")
+    end
+
     -- The real Z80 IN/OUT path can write a VDP VRAM byte through $BE/$BF.
     do
         local cpu, vdp = makeSystem({
