@@ -15,7 +15,7 @@ Responsável pela emulação determinística do Master System.
 - Machine.lua: instancia CPU, RAM, mapper/cartucho, barramentos, VDP, PSG e controles; avança os dispositivos pelo total agregado de T-states de cada instrução.
 - Z80Registers.lua: pares primários/alternativos, IX/IY, SP/PC/WZ, I/R e estado IFF1/IFF2/IM.
 - Z80ALU.lua: helpers puros de 8 bits para aritmética, comparação e lógica, retornando resultado e flags.
-- Z80CPU.lua: executor incremental de instruções base e de uma fatia do grupo ED, usando register file, ULA, barramento de memória e I/O opcional.
+- Z80CPU.lua: executor incremental do subconjunto base e ED, agora também com o grupo CB completo (rotações, shifts, BIT, RES e SET em registradores e `(HL)`), usando register file, ULA e barramentos.
 
 ## Estado Z80
 
@@ -35,14 +35,14 @@ Z80CPU executa um subconjunto de instruções base, incluindo:
 - ADD/ADC/SUB/SBC/AND/XOR/OR/CP com registrador, (HL) ou imediato.
 - JR, JR cc, DJNZ, JP, JP cc, CALL, CALL cc, RET, RET cc e RST.
 - PUSH/POP BC, DE, HL e AF; EX AF,AF', EXX, EX DE,HL, LD SP,HL e JP (HL).
-- CPL, SCF, CCF, DAA e as rotações do acumulador RLCA/RRCA/RLA/RRA.
+- CPL, SCF, CCF, DAA, rotações do acumulador RLCA/RRCA/RLA/RRA e prefixo CB: RLC/RRC/RL/RR/SLA/SRA/SLL/SRL, BIT, RES e SET.
 - IN A,(n), OUT (n),A, IN r,(C), IN (C), OUT (C),r e OUT (C),0; o prefixo ED também implementa IM 0/1/2.
 
 Cada step executa uma instrução completa e retorna o total agregado de T-states dessa instrução. runFor consome instruções inteiras até atingir ou ultrapassar o orçamento solicitado. O contador R é incrementado no fetch do opcode e nos ciclos repetidos de HALT.
 
 ## Limitações explícitas do executor
 
-O executor não é um Z80 completo nem ciclo-a-ciclo. Ainda faltam a maior parte dos grupos CB/ED/DD/FD, operações de 16 bits ADC/SBC, rotações e deslocamentos prefixados, instruções de bloco, callbacks de cada M-cycle, wait states, comportamento Q e validação adicional de flags/ciclos. A fatia ED atual implementa apenas IN/OUT (C) e IM 0/1/2. O executor também aceita pedidos externos de INT/NMI, implementa prioridade NMI, retorno de HALT e atraso de EI.
+O executor não é um Z80 completo nem ciclo-a-ciclo. O grupo CB está implementado para todos os registradores e `(HL)`; ainda faltam a maior parte dos grupos ED/DD/FD, operações de 16 bits ADC/SBC, rotações e deslocamentos prefixados, instruções de bloco, callbacks de cada M-cycle, wait states, comportamento Q e validação adicional de flags/ciclos. A fatia ED atual implementa apenas IN/OUT (C) e IM 0/1/2. O executor também aceita pedidos externos de INT/NMI, implementa prioridade NMI, retorno de HALT e atraso de EI.
 
 Os opcodes não implementados geram erro explícito. HALT permanece ativo até receber uma NMI ou uma INT habilitada por IFF1. O chamador pode solicitar interrupções latched por requestNMI()/requestInterrupt(dataBusByte) ou fornecer uma linha INT de nível por setInterruptLine(). O VDP expõe syncCPUInterrupt(cpu) e gera pedidos VINT/HINT a partir do relógio agregado de scanlines. A linha INT é sincronizada no final do avanço de cada instrução; ainda não há aceitação de interrupção por M-cycle.
 
