@@ -210,6 +210,158 @@ function VDP:mapToIOBus(ioBus)
     return true
 end
 
+local SCREEN_WIDTH = 256
+local SCREEN_HEIGHT = 192
+local TILE_SIZE = 8
+local TILE_BYTES = 32
+local NAME_TABLE_COLUMNS = 32
+local NAME_TABLE_ROWS = 28
+local NAME_TABLE_ROW_BYTES = NAME_TABLE_COLUMNS * 2
+local BACKDROP_PALETTE_BASE = 16
+
+local function filledLine(fillValue)
+    local line = table.create and table.create(SCREEN_WIDTH, fillValue) or {}
+    if not table.create then
+        for x = 1, SCREEN_WIDTH do
+            line[x] = fillValue
+        end
+    end
+    return line
+end
+
+local function getBit(value, bitIndex)
+    return math.floor(value / (2 ^ bitIndex)) % 2
+end
+
+function VDP:isMode4Enabled()
+    return bit32.band(self.registers[1], 0x04) ~= 0
+end
+
+function VDP:isDisplayEnabled()
+    return bit32.band(self.registers[2], 0x40) ~= 0
+end
+
+function VDP:getNameTableBaseAddress()
+    return bit32.band(self.registers[3], 0x0E) * 0x400
+end
+
+function VDP:getBackdropPaletteIndex()
+    return BACKDROP_PALETTE_BASE + bit32.band(self.registers[8], 0x0F)
+end
+
+function VDP:_readNameTableEntry(tileX, tileY)
+    local base = self:getNameTableBaseAddress()
+    local address = base + tileY * NAME_TABLE_ROW_BYTES + tileX * 2
+    local low = self.vram[(address % VRAM_SIZE) + 1]
+    local high = self.vram[((address + 1) % VRAM_SIZE) + 1]
+    return low + high * 0x100
+end
+
+function VDP:_readMode4Pixel(tileIndex, pixelX, pixelY)
+    local patternAddress = tileIndex * TILE_BYTES + pixelY * 4
+    local bitIndex = 7 - pixelX
+    local color = 0
+
+    for plane = 0, 3 do
+        local planeByte = self.vram[patternAddress + plane + 1]
+        color = color + getBit(planeByte, bitIndex) * (2 ^ plane)
+    end
+
+    return color
+end
+
+-- Renders one 256-pixel background scanline for the standard 192-line Mode 4.
+-- Returns palette indices (0-31) and a per-pixel background-priority mask.
+-- Sprite composition is a separate future stage; color zero remains transparent
+-- to sprites even when the tile's priority bit is set.
+function VDP:renderBackgroundLine(scanline)
+    assertIntegerInRange(scanline, 0, SCREEN_HEIGHT - 1, "Mode 4 scanline")
+    assert(self:isMode4Enabled(), "Mode 4 rendering requires VDP register 0 bit 2")
+
+    local backdropIndex = self:getBackdropPaletteIndex()
+    local pixels = filledLine(backdropIndex)
+    local priority = filledLine(false)
+
+    if not self:isDisplayEnabled() then
+        return pixels, priority
+    end
+
+    local register0 = self.registers[1]
+    local horizontalScroll = self.registers[9]
+    local verticalScroll = self.registers[10]
+    local horizontalScrollLocked = bit32.band(register0, 0x40) ~= 0
+        and scanline < 16
+
+    if horizontalScrollLocked then
+        horizontalScroll = 0
+    end
+
+    local fineScroll = horizontalScroll % TILE_SIZE
+    local hideLeftColumn = bit32.band(register0, 0x20) ~= 0
+    local verticalScrollLocked = bit32.band(register0, 0x80) ~= 0
+
+    for screenX = 0, SCREEN_WIDTH - 1 do
+        if not (hideLeftColumn and screenX < TILE_SIZE)
+            and not (fineScroll > 0 and screenX < fineScroll) then
+            local sourceX = (screenX - horizontalScroll) % SCREEN_WIDTH
+            local sourceY = scanline
+            if not (verticalScrollLocked and screenX >= 24 * TILE_SIZE) then
+                sourceY = (scanline + verticalScroll) % (NAME_TABLE_ROWS * TILE_SIZE)
+            end
+
+            local tileX = math.floor(sourceX / TILE_SIZE)
+            local tileY = math.floor(sourceY / TILE_SIZE)
+            local localX = sourceX % TILE_SIZE
+            local localY = sourceY % TILE_SIZE
+            local attributes = self:_readNameTableEntry(tileX, tileY)
+
+            local tileIndex = bit32.band(attributes, 0x01FF)
+            local horizontalFlip = bit32.band(attributes, 0x0200) ~= 0
+            local verticalFlip = bit32.band(attributes, 0x0400) ~= 0
+            local useSpritePalette = bit32.band(attributes, 0x0800) ~= 0
+            local tilePriority = bit32.band(attributes, 0x1000) ~= 0
+
+            if horizontalFlip then
+                localX = 7 - localX
+            end
+            if verticalFlip then
+                localY = 7 - localY
+            end
+
+            local color = self:_readMode4Pixel(tileIndex, localX, localY)
+            local paletteIndex = (useSpritePalette and 16 or 0) + color
+            pixels[screenX + 1] = paletteIndex
+            priority[screenX + 1] = tilePriority and color ~= 0
+        end
+    end
+
+    return pixels, priority
+end
+
+function VDP:renderBackgroundFrame()
+    assert(self:isMode4Enabled(), "Mode 4 rendering requires VDP register 0 bit 2")
+    local framePixels = table.create and table.create(SCREEN_HEIGHT) or {}
+    local framePriority = table.create and table.create(SCREEN_HEIGHT) or {}
+
+    for scanline = 0, SCREEN_HEIGHT - 1 do
+        local pixels, priority = self:renderBackgroundLine(scanline)
+        framePixels[scanline + 1] = pixels
+        framePriority[scanline + 1] = priority
+    end
+
+    return framePixels, framePriority
+end
+
+-- Returns expanded 8-bit RGB channels for one of the 32 CRAM palette entries.
+function VDP:getPaletteRGB(paletteIndex)
+    assertIntegerInRange(paletteIndex, 0, CRAM_SIZE - 1, "Palette index")
+    local packed = self.cram[paletteIndex + 1]
+    local red = bit32.band(packed, 0x03)
+    local green = bit32.band(bit32.rshift(packed, 2), 0x03)
+    local blue = bit32.band(bit32.rshift(packed, 4), 0x03)
+    return red * 85, green * 85, blue * 85
+end
+
 function VDP:getSnapshot()
     return {
         address = self.address,
