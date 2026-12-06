@@ -339,9 +339,11 @@ function Z80CPU:_executeCB()
         registers:set8("F", flags)
         return isMemory and 15 or 8
     elseif group == 1 then
-        -- BIT (HL) exposes address-high bits on the undocumented X/Y flags.
+        -- BIT (HL) copies X/Y from MEMPTR bits 11 and 13, not from HL.
+        -- Indexed BIT has already loaded MEMPTR with IX/IY plus displacement.
         -- Register BIT instructions source X/Y from the tested register.
-        local undocumentedSource = isMemory and math.floor(address / 0x100)
+        local undocumentedSource = isMemory
+            and math.floor(registers:get16("WZ") / 0x100)
             or value
         local _, flags = Z80ALU.testBit(
             value,
