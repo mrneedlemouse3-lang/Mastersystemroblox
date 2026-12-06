@@ -46,3 +46,10 @@ A licença final do Gearsystem for Roblox ainda precisa ser decidida antes de di
 ## Estado adicional da adaptação Luau
 
 A implementação independente de Z80Registers.lua foi estruturada com os pares e o estado de interrupções separados do executor. O perfil de reset é documentado no módulo e nos testes; os métodos EX AF/EXX e o incremento de R foram testados por casos determinísticos.
+
+
+## Executor Luau parcial
+
+Z80CPU.lua é uma implementação nova em Luau que consome Z80Registers.lua, Z80ALU.lua e um objeto que implemente read/write de memória. O primeiro subconjunto implementa operações básicas de LD, ALU, INC/DEC, ADD HL,rr, saltos, chamadas/retornos, stack, RST, HALT, DI/EI e retorna o total agregado de T-states de cada instrução.
+
+A tabela de ciclos foi conferida conceitualmente com as tabelas do upstream, mas o executor ainda não realiza callbacks de cada M-cycle nem espera de barramento. CB/ED/DD/FD, DAA, blocos, I/O, interrupções e EI delay continuam pendentes. A suíte Z80CPUTests verifica alguns fluxos sintéticos e precisa ser executada em Luau/Studio.
