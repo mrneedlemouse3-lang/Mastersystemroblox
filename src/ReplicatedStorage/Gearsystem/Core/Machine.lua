@@ -2,9 +2,10 @@
     Gearsystem Core - SMS machine integration and clock coordinator
 
     Owns one deterministic console instance. CPU instructions execute against
-    the memory and I/O buses; the VDP advances by the exact aggregate T-state
-    count returned by each completed CPU instruction and then updates the
-    CPU's level-sensitive INT line.
+    the memory and I/O buses; the VDP and PSG advance by the aggregate T-state
+    count returned by each completed CPU instruction. Port $3E controls the
+    cartridge/RAM/joypad gates, and the CPU samples the VDP INT line between
+    complete instructions.
 
     This is instruction-boundary scheduling. It does not yet interleave
     VDP access, wait states or interrupt acknowledge at individual M-cycles.
