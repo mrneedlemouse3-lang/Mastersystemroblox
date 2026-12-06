@@ -479,6 +479,90 @@ local function run()
         expectEqual(vdp:getSnapshot().spriteOverflow, false, "status read clears overflow")
     end
 
+    -- Transparent pixels do not collide, even when sprite rectangles overlap.
+    do
+        local vdp, ports = setupMode4()
+        local leftOnly, rightOnly = {}, {}
+        for row = 0, 7 do
+            table.insert(leftOnly, 0x80)
+            table.insert(leftOnly, 0)
+            table.insert(leftOnly, 0)
+            table.insert(leftOnly, 0)
+            table.insert(rightOnly, 0x01)
+            table.insert(rightOnly, 0)
+            table.insert(rightOnly, 0)
+            table.insert(rightOnly, 0)
+        end
+        writeVRAM(ports, 0x0020, leftOnly)
+        writeVRAM(ports, 0x0040, rightOnly)
+        setSpriteTable(ports, { 0xFF, 0xFF, 0xD0 }, {
+            10, 1,
+            10, 2,
+        })
+        local pixels, details = vdp:renderSpriteLine(0)
+        expectEqual(details.collision, false,
+            "overlapping sprite boxes with disjoint opaque pixels do not collide")
+        expectEqual(pixels[11], 17, "first sprite opaque pixel appears")
+        expectEqual(pixels[18], 18, "second sprite opaque pixel appears")
+    end
+
+    -- Opaque pattern pixels entirely beyond the right edge are clipped and
+    -- cannot generate sprite collision.
+    do
+        local vdp, ports = setupMode4()
+        local rightEdgeOnly = {}
+        for row = 0, 7 do
+            table.insert(rightEdgeOnly, 0x01)
+            table.insert(rightEdgeOnly, 0)
+            table.insert(rightEdgeOnly, 0)
+            table.insert(rightEdgeOnly, 0)
+        end
+        writeVRAM(ports, 0x0020, rightEdgeOnly)
+        setSpriteTable(ports, { 0xFF, 0xFF, 0xD0 }, {
+            255, 1,
+            255, 1,
+        })
+        local pixels, details = vdp:renderSpriteLine(0)
+        expectEqual(details.collision, false,
+            "pixels completely beyond right edge do not collide")
+        expectEqual(pixels[256], 0, "offscreen sprite pixels are clipped")
+    end
+
+    -- The ninth sprite is rejected before pattern evaluation and cannot
+    -- cause collision with an earlier opaque sprite.
+    do
+        local vdp, ports = setupMode4()
+        local opaque = {}
+        for row = 0, 7 do
+            table.insert(opaque, 0xFF)
+            table.insert(opaque, 0)
+            table.insert(opaque, 0)
+            table.insert(opaque, 0)
+        end
+        writeVRAM(ports, 0x0020, opaque)
+
+        local ys, attributes = {}, {}
+        for sprite = 0, 8 do
+            table.insert(ys, 0xFF)
+            if sprite == 0 or sprite == 8 then
+                table.insert(attributes, 20)
+                table.insert(attributes, 1)
+            else
+                table.insert(attributes, 40 + sprite * 8)
+                table.insert(attributes, 0)
+            end
+        end
+        table.insert(ys, 0xD0)
+        setSpriteTable(ports, ys, attributes)
+
+        local pixels, details = vdp:renderSpriteLine(0)
+        expectEqual(details.overflow, true, "ninth sprite sets overflow")
+        expectEqual(details.collision, false, "rejected ninth sprite cannot collide")
+        expectEqual(pixels[21], 17, "first sprite remains rendered")
+        expectEqual(vdp:getSnapshot().spriteCollision, false,
+            "rejected ninth sprite leaves collision status clear")
+    end
+
     -- Opaque overlap between sprites latches collision; the earlier SAT
     -- entry wins sprite priority. Background-priority pixels then cover sprites.
     do
