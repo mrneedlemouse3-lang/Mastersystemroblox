@@ -5,6 +5,7 @@ Responsável pela emulação determinística do Master System.
 ## Implementação inicial
 
 - Memory.lua: 8 KiB de RAM de trabalho em $C000-$DFFF, espelhada em $E000-$FFFF.
+- CartridgeHeader.lua: inspeção não-invasiva do cabeçalho TMR SEGA em $1FF0/$3FF0/$7FF0, com metadados de região, código de tamanho, checksum armazenado e comprimento real da ROM; não escolhe mapper nem SRAM.
 - SegaMapper.lua: ROM em bancos de 16 KiB, primeiros 1 KiB fixos no banco 0, registradores $FFFC-$FFFF e SRAM opcional de 8/16/32 KiB nos modos de slot 2 e janela $C000-$FFFF.
 - Bus.lua: barramento de memória separado do espaço de I/O, que encaminha leituras da janela de cartucho, overlays de SRAM e RAM do sistema. Escritas nos registradores do mapper também permanecem visíveis na RAM espelhada quando a RAM está habilitada e não há overlay SRAM; os bits de port $3E podem desabilitar cartucho e RAM interna.
 - MemoryControl.lua: registrador de habilitação $3E, ativo-baixo, com espelhos em portas pares $00-$3E; controla slot de cartucho, RAM interna e interface de joypads. Perfil inicial $AB simula o estado comum após o BIOS selecionar um cartucho; não simula a inicialização física com BIOS.
@@ -163,7 +164,7 @@ MemoryControlTests verifica bits ativos-baixos, perfil inicial, espelhos e reset
 ## Próximos componentes
 
 - Completar o restante dos grupos ED/DD/FD, a CPU Z80 e sua temporização por M-cycle/WAIT
-- carregador/identificação de cartucho, detecção automática de header/SRAM, persistência de SRAM no Roblox e mappers não-Sega
+- carregador de ROM/arquivo, validação do checksum TMR SEGA, decodificação completa do código de produto, detecção automática de SRAM/mapper, persistência de SRAM no Roblox e mappers não-Sega
 - VDP cycle-accurate, HCounter e wait states
 - saída visual via EditableImage e ponte de áudio PCM para APIs Roblox
 - FM/YM2413 opcional e revisão de fidelidade do PSG
