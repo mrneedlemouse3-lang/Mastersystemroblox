@@ -139,6 +139,7 @@ function Machine:getSnapshot()
         cpuTotalTStates = self.cpu:getTotalTStates(),
         halted = self.cpu:isHalted(),
         registers = self.cpu:getRegisters():snapshot(),
+        mapper = self.mapper:getSnapshot(),
         frameCount = self.vdp.frameCount,
         scanline = self.vdp.scanline,
         tStatesIntoScanline = self.vdp.tStatesIntoScanline,
