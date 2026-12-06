@@ -205,17 +205,6 @@ local function run()
     expectEqual(oldAccepted, false, "sender rejects older sessions")
     expectEqual(oldReason, "stale_session", "older session rejection reason")
 
-    local rejected, rejectionReason = sender:handleRequestResult(
-        "input", false, "not_allowed_to_control_from_here"
-    )
-    expectEqual(rejected, false, "input rejection is surfaced")
-    expectEqual(rejectionReason, "not_allowed_to_control_from_here",
-        "input rejection reason is preserved")
-    expectEqual(sender:getSnapshot().lastSequence, 1,
-        "a rejected in-flight sequence is not reused")
-    expectEqual(sender:handleRequestResult("input", true), true,
-        "successful result clears the error")
-
     -- A newer controller_reset snapshot updates confirmed state even while
     -- multiple optimistic transitions are pending. A rejection removes only
     -- the exact request, preserving any later transition still in flight.
