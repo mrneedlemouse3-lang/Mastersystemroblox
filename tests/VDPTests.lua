@@ -39,7 +39,203 @@ local function writeCommand(ports, address, code)
     ports:write(0x00BF, math.floor(address / 0x100) + code * 0x40)
 end
 
+local function writeRegister(ports, registerIndex, value)
+    ports:write(0x00BF, value)
+    ports:write(0x00BF, 0x80 + registerIndex)
+end
+
+local function writeVRAM(ports, address, bytes)
+    writeCommand(ports, address, 1)
+    for _, value in ipairs(bytes) do
+        ports:write(0x00BE, value)
+    end
+end
+
+local function setupMode4()
+    local vdp = VDP.new()
+    local ports = IOPortBus.new()
+    vdp:mapToIOBus(ports)
+    writeRegister(ports, 0, 0x04) -- Mode 4
+    writeRegister(ports, 1, 0x40) -- Display enabled
+    writeRegister(ports, 2, 0x0E) -- Name table at $3800
+    writeRegister(ports, 7, 0x03) -- Backdrop = sprite palette color 3
+    return vdp, ports
+end
+
 local function run()
+    -- Mode 4 decodes four bitplanes into 4-bit pixel palette indices.
+    do
+        local vdp, ports = setupMode4()
+        writeVRAM(ports, 0x0020, {
+            0x80, 0x40, 0x20, 0x10, -- first four pixels are 1,2,4,8
+        })
+        writeVRAM(ports, 0x3800, { 0x01, 0x00 }) -- tile 1 at map (0,0)
+
+        local pixels, priority = vdp:renderBackgroundLine(0)
+        expectEqual(#pixels, 256, "Mode 4 line width")
+        expectEqual(pixels[1], 1, "Mode 4 plane 0")
+        expectEqual(pixels[2], 2, "Mode 4 plane 1")
+        expectEqual(pixels[3], 4, "Mode 4 plane 2")
+        expectEqual(pixels[4], 8, "Mode 4 plane 3")
+        expectEqual(pixels[5], 0, "Mode 4 transparent-index background color")
+        expectEqual(priority[1], false, "ordinary tile has no sprite priority")
+    end
+
+    -- Name table flags implement horizontal/vertical flip, palette and priority.
+    do
+        local vdp, ports = setupMode4()
+        local tileBytes = {}
+        for row = 0, 7 do
+            local plane0 = row == 0 and 0x80 or 0
+            local plane1 = row == 0 and 0x01 or (row == 7 and 0x80 or 0)
+            table.insert(tileBytes, plane0)
+            table.insert(tileBytes, plane1)
+            table.insert(tileBytes, 0)
+            table.insert(tileBytes, 0)
+        end
+        writeVRAM(ports, 0x0020, tileBytes)
+
+        -- Tile 1, horizontally flipped, from sprite palette with priority.
+        local flippedAttributes = 0x0001 + 0x0200 + 0x0800 + 0x1000
+        writeVRAM(ports, 0x3800, {
+            flippedAttributes % 0x100, math.floor(flippedAttributes / 0x100),
+        })
+        -- Tile 1, vertically flipped, at column 1.
+        local verticalAttributes = 0x0001 + 0x0400
+        writeVRAM(ports, 0x3802, {
+            verticalAttributes % 0x100, math.floor(verticalAttributes / 0x100),
+        })
+
+        local pixels, priority = vdp:renderBackgroundLine(0)
+        expectEqual(pixels[1], 18, "horizontal flip reads rightmost source pixel")
+        expectEqual(pixels[8], 17, "horizontal flip reads leftmost source pixel")
+        expectEqual(priority[1], true, "nonzero priority tile hides sprites")
+        expectEqual(priority[2], false, "color zero remains transparent to sprites")
+        expectEqual(pixels[9], 0, "vertical flip reads source row seven")
+    end
+
+    -- Horizontal scroll wraps the name table and exposes a blank fine-scroll
+    -- region at the left edge when the low three scroll bits are nonzero.
+    do
+        local vdp, ports = setupMode4()
+        local solidTile0, solidTile1, solidTile2 = {}, {}, {}
+        for row = 0, 7 do
+            for _ = 1, 4 do
+                table.insert(solidTile0, 0xFF) -- color 1
+                table.insert(solidTile1, 0xFF) -- color 2
+                table.insert(solidTile2, 0xFF) -- color 3
+            end
+        end
+        -- Set plane bytes precisely: tiles 0, 1, 2 use colors 1, 2 and 3.
+        for row = 0, 7 do
+            solidTile0[row * 4 + 1] = 0xFF
+            solidTile0[row * 4 + 2] = 0
+            solidTile0[row * 4 + 3] = 0
+            solidTile0[row * 4 + 4] = 0
+            solidTile1[row * 4 + 1] = 0
+            solidTile1[row * 4 + 2] = 0xFF
+            solidTile1[row * 4 + 3] = 0
+            solidTile1[row * 4 + 4] = 0
+            solidTile2[row * 4 + 1] = 0xFF
+            solidTile2[row * 4 + 2] = 0xFF
+            solidTile2[row * 4 + 3] = 0
+            solidTile2[row * 4 + 4] = 0
+        end
+        writeVRAM(ports, 0x0000, solidTile0)
+        writeVRAM(ports, 0x0020, solidTile1)
+        writeVRAM(ports, 0x0040, solidTile2)
+
+        -- Row 0 uses tile 1 in column 0 and tile 2 in column 31.
+        writeVRAM(ports, 0x3800, { 1, 0 })
+        writeVRAM(ports, 0x383E, { 2, 0 })
+
+        writeRegister(ports, 8, 8)
+        local scrolled = vdp:renderBackgroundLine(0)
+        expectEqual(scrolled[1], 3, "horizontal scroll wraps from column 31")
+
+        writeRegister(ports, 8, 7)
+        local fineScrolled = vdp:renderBackgroundLine(0)
+        expectEqual(fineScrolled[1], 19, "fine scroll blank uses backdrop")
+        expectEqual(fineScrolled[7], 19, "fine scroll blank width")
+        expectEqual(fineScrolled[8], 2, "fine scroll resumes at source pixel zero")
+    end
+
+    -- Vertical scroll wraps at 224 lines; R0 can lock vertical scroll in
+    -- the rightmost eight output columns.
+    do
+        local vdp, ports = setupMode4()
+        local row0, row1 = {}, {}
+        for row = 0, 7 do
+            for _ = 1, 4 do
+                table.insert(row0, 0xFF)
+                table.insert(row0, 0)
+                table.insert(row0, 0)
+                table.insert(row0, 0)
+                table.insert(row1, 0)
+                table.insert(row1, 0xFF)
+                table.insert(row1, 0)
+                table.insert(row1, 0)
+            end
+        end
+        writeVRAM(ports, 0x0000, row0)
+        writeVRAM(ports, 0x0020, row1)
+        -- Entire row 0 selects tile 0; row 1 selects tile 1.
+        local mapRow0, mapRow1 = {}, {}
+        for column = 0, 31 do
+            table.insert(mapRow0, 0)
+            table.insert(mapRow0, 0)
+            table.insert(mapRow1, 1)
+            table.insert(mapRow1, 0)
+        end
+        writeVRAM(ports, 0x3800, mapRow0)
+        writeVRAM(ports, 0x3840, mapRow1)
+
+        writeRegister(ports, 9, 8)
+        local scrolled, unmaskedPriority = vdp:renderBackgroundLine(0)
+        expectEqual(scrolled[1], 2, "vertical scroll selects next tile row")
+        expectEqual(unmaskedPriority[1], false, "vertical scroll priority default")
+
+        writeRegister(ports, 0, 0x84) -- Mode 4 + vertical scroll lock right 8 columns.
+        local locked = vdp:renderBackgroundLine(0)
+        expectEqual(locked[1], 2, "vertical scroll remains active on left side")
+        expectEqual(locked[193], 1, "rightmost eight columns ignore vertical scroll")
+
+        writeRegister(ports, 0, 0x44) -- Mode 4 + horizontal scroll lock top two rows.
+        writeRegister(ports, 8, 8)
+        local topLine = vdp:renderBackgroundLine(0)
+        expectEqual(topLine[1], 1, "top two rows ignore horizontal scroll")
+        local lowerLine = vdp:renderBackgroundLine(16)
+        expectEqual(lowerLine[1], 19, "horizontal scroll applies below top two rows")
+    end
+
+    -- Left column masking, display blanking, RGB expansion and full-frame shape.
+    do
+        local vdp, ports = setupMode4()
+        writeRegister(ports, 0, 0x24) -- Mode 4 + left column blank.
+        local masked = vdp:renderBackgroundLine(0)
+        for x = 1, 8 do
+            expectEqual(masked[x], 19, "left column uses backdrop palette")
+        end
+        expectEqual(masked[9], 0, "pixels after left column are visible")
+
+        writeRegister(ports, 1, 0x00)
+        local blank = vdp:renderBackgroundLine(0)
+        expectEqual(blank[1], 19, "display blanked to backdrop")
+        expectEqual(blank[256], 19, "blank line spans full output width")
+
+        vdp.cram[4] = 0x3B -- R=3, G=2, B=3.
+        local red, green, blue = vdp:getPaletteRGB(3)
+        expectEqual(red, 255, "CRAM red expansion")
+        expectEqual(green, 170, "CRAM green expansion")
+        expectEqual(blue, 255, "CRAM blue expansion")
+
+        writeRegister(ports, 1, 0x40)
+        local frame, framePriority = vdp:renderBackgroundFrame()
+        expectEqual(#frame, 192, "rendered frame height")
+        expectEqual(#frame[1], 256, "rendered frame width")
+        expectEqual(#framePriority, 192, "priority frame height")
+    end
+
     -- VDP allocates independent VRAM, CRAM and eleven hardware registers.
     do
         local vdp = VDP.new()
