@@ -59,13 +59,13 @@ def rewrite_core_imports(path: Path) -> None:
 def rewrite_world_imports(path: Path) -> None:
     source = path.read_text(encoding="utf-8")
     source = re.sub(
-        r"^local World = script\\.Parent\\s*\\n",
+        r"^local World = script\.Parent\s*\n",
         "",
         source,
         flags=re.MULTILINE,
     )
     source = re.sub(
-        r'require\\(\\s*(?:World|script\\.Parent):WaitForChild\\("([A-Za-z0-9_]+)"\\)\\s*\\)',
+        r'require\(\s*(?:World|script\.Parent):WaitForChild\("([A-Za-z0-9_]+)"\)\s*\)',
         lambda match: f'require("./{match.group(1)}")',
         source,
     )
