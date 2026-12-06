@@ -9,6 +9,7 @@ Responsável pela emulação determinística do Master System.
 - Bus.lua: barramento de memória do Z80 que encaminha leituras da janela de cartucho e da RAM do sistema. Escritas nos registradores do mapper também permanecem visíveis na RAM espelhada.
 - Z80Registers.lua: pares primários/alternativos, IX/IY, SP/PC/WZ, I/R e estado IFF1/IFF2/IM.
 - Z80ALU.lua: helpers puros de 8 bits para aritmética, comparação e lógica, retornando resultado e flags.
+- Z80CPU.lua: executor incremental de um subconjunto de opcodes não prefixados, usando o register file, a ULA e o barramento.
 
 ## Estado Z80
 
@@ -18,20 +19,35 @@ O módulo Z80Registers fornece acesso a pares de 16 bits e às metades de 8 bits
 
 A ULA implementa ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC. As flags S, Z, Y, H, X, P/V, N e C são calculadas explicitamente. CP não altera A por si só (o chamador decide não gravar o resultado) e trata os bits X/Y com o valor do operando. INC/DEC preservam o carry anterior.
 
-A ULA não executa opcodes nem controla registradores. Ela ainda não implementa operações de 16 bits, rotações/deslocamentos, DAA, instruções CB/ED/DD/FD, comportamento Q, ciclos de memória, interrupções ou temporização.
+## Executor Z80: subconjunto atual
 
-## Limitações conhecidas
+Z80CPU executa um subconjunto de instruções base, incluindo:
 
-- O mapper cobre apenas o mapeamento padrão de ROM da Sega. RAM de cartucho, deslocamento de bancos, variantes do mapper e mappers de terceiros ainda não estão implementados.
-- O barramento cobre somente o espaço de memória de 64 KiB. Portas de I/O Z80 são um espaço separado e serão implementadas em uma interface própria.
-- O núcleo ainda não possui decodificador nem executor de instruções Z80.
-- Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
+- NOP, HALT, DI e EI.
+- LD r,r', LD r,n, LD rr,nn, acessos básicos usando BC/DE/HL e acessos absolutos a A/HL.
+- INC/DEC de registradores de 8 e 16 bits e ADD HL,rr.
+- ADD/ADC/SUB/SBC/AND/XOR/OR/CP com registrador, (HL) ou imediato.
+- JR, JR cc, DJNZ, JP, JP cc, CALL, CALL cc, RET, RET cc e RST.
+- PUSH/POP BC, DE, HL e AF; EX AF,AF', EXX, EX DE,HL, LD SP,HL e JP (HL).
+- CPL, SCF e CCF.
+
+Cada step executa uma instrução completa e retorna o total agregado de T-states dessa instrução. runFor consome instruções inteiras até atingir ou ultrapassar o orçamento solicitado. O contador R é incrementado no fetch do opcode e nos ciclos repetidos de HALT.
+
+## Limitações explícitas do executor
+
+O executor não é um Z80 completo nem ciclo-a-ciclo. Ainda faltam CB/ED/DD/FD, operações de 16 bits ADC/SBC, DAA, rotações e deslocamentos, instruções de bloco, I/O, reconhecimento/atendimento de INT e NMI, atraso de EI, callbacks de cada M-cycle, wait states, comportamento Q e algumas regras de flags/ciclos não documentadas.
+
+Os opcodes não implementados geram erro explícito. HALT permanece ativo porque o controlador de interrupções ainda não existe. DI/EI atualizam IFF1/IFF2, mas ainda não existe arbitragem de interrupções.
+
+## Testes
+
+Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
 
 ## Componentes planejados
 
-- CPU Z80 completa e temporização por ciclos T
-- portas de I/O, interrupções e controle do VDP
-- cartucho, detecção de cabeçalho e mappers adicionais
+- CPU Z80 completa com prefixos, interrupções e temporização por ciclos T
+- portas de I/O e integração com VDP
+- cartucho, detecção de cabeçalho, RAM de cartucho e mappers adicionais
 - VDP e renderização de scanlines/frames
 - PSG SN76489 e FM YM2413 opcional
 
