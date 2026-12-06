@@ -55,7 +55,7 @@ O módulo pode ser ligado ao IOPortBus por `mapToIOBus`. Renderização Mode 4, 
 
 ## Testes
 
-VDPTests cobreVRAM, CRAM, comandos, buffer de leitura, wrap de endereço, escrita de registradores, status, habilitação da interrupção e um caminho integrado de OUT do Z80 até VRAM. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
+VDPTests cobre VRAM, CRAM, comandos, buffer de leitura, wrap de endereço, escrita de registradores, status, habilitação da interrupção e um caminho integrado de OUT do Z80 até VRAM. Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, instruções IN/OUT imediatas e ED, modos de interrupção, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. IOPortBusTests cobre mapeamento, despacho, endereços completos, open-bus e remoção de handlers. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
 
 ## Componentes planejados
 
