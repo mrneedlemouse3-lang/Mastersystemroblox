@@ -99,3 +99,16 @@ Fontes consultadas para a renderização inicial:
 `renderBackgroundLine(scanline)` produz índices de paleta de 0 a 31 e máscara de prioridade para uma linha de 256 pixels. `renderBackgroundFrame()` produz 192 linhas; a composição de sprites não faz parte desta fatia. O decodificador usa os 4 bytes de planos de cada linha de tile uma vez e reutiliza os oito pixels do segmento, reduzindo leituras repetidas de VRAM. `getPaletteRGB` expande cada canal de dois bits para oito bits. O scroll vertical de R9 é capturado por `beginFrame()`, e a renderização completa chama esse método automaticamente.
 
 O escopo atual é exclusivamente o fundo do Mode 4 de 192 linhas. Modos 224/240, sprites, composição, varredura temporal, HBlank/VBlank automáticos e wait states ainda estão pendentes. Os novos testes de renderização foram escritos e revisados estaticamente, mas não executados em Luau/Roblox Studio nesta sessão.
+
+
+## Mode 4 — renderização de sprites e composição
+
+Referências de hardware consultadas:
+- [SMS Power! — Sprites](https://www.smspower.org/Development/Sprites): SAT, duas tabelas, terminador Y=$D0, oito sprites por linha, 8×8/8×16, magnificação, sprite shift, prioridade de tabela e colisão.
+- [SMS Power! — SMS Official Docs](https://www.smspower.org/Development/SMSOfficialDocs): registradores, VRAM e portas VDP.
+- [SMS Power! — VDP Registers](https://www.smspower.org/Development/VDPRegisters): R0, R1, R5 e R6.
+- [SMS Power! — Tiles](https://www.smspower.org/Development/Tiles): padrão 8×8 em quatro planos.
+
+O modelo de sprites em `VDP.lua` avalia 64 entradas SAT, interrompe na entrada terminadora $D0 e seleciona até oito sprites intersectando a linha. R5 seleciona a SAT, R6 seleciona a metade da VRAM dos padrões, R1 define 8×8/8×16 e zoom e R0 controla shift. Pixels de sprite são índices de paleta 17–31; zero é transparente. A composição percorre o fundo e sobrepõe sprites, exceto onde um pixel não-zero de fundo possui a prioridade definida no tilemap. O status registra overflow e colisão. Os testes incluem SAT, limite de linha, zoom, 8×16, shift, transparência, colisão, prioridade e composição.
+
+O escopo permanece sem ciclo de hardware: seleção de sprite e composição são calculadas por linha, mas o timing real de avaliação, HBlank/VBlank, IRQ horizontal e wait states não estão implementados. Os testes de renderização/sprites foram escritos e revisados estaticamente, mas não executados em Luau/Roblox Studio nesta sessão.
