@@ -64,8 +64,13 @@ local function run()
         }
     end
 
-    local function writeU8(pixelBuffer, offset, value)
-        pixelBuffer.bytes[offset + 1] = value
+    local u32WriteCount = 0
+    local function writeU32(pixelBuffer, offset, value)
+        u32WriteCount = u32WriteCount + 1
+        pixelBuffer.bytes[offset + 1] = value % 0x100
+        pixelBuffer.bytes[offset + 2] = math.floor(value / 0x100) % 0x100
+        pixelBuffer.bytes[offset + 3] = math.floor(value / 0x10000) % 0x100
+        pixelBuffer.bytes[offset + 4] = math.floor(value / 0x1000000) % 0x100
     end
 
     local surface, reason = FrameSurface.new({
@@ -78,7 +83,7 @@ local function run()
             return { object = editableImage }
         end,
         createBuffer = createBuffer,
-        writeU8 = writeU8,
+        writeU32 = writeU32,
     })
 
     expectEqual(reason, nil, "surface creation reason")
@@ -102,6 +107,8 @@ local function run()
     expectEqual(updated, true, "valid frame is written")
     expectEqual(updateCount, 1, "first frame update count")
     expectEqual(#image.writes, 1, "one display-side image write per frame")
+    expectEqual(u32WriteCount, WIDTH * HEIGHT,
+        "one packed 32-bit buffer write per pixel")
 
     local write = image.writes[1]
     expectEqual(write.position.X, 0, "write origin x")
@@ -127,6 +134,8 @@ local function run()
         "last pixel blue")
     expectEqual(write.pixelBuffer.bytes[lastPixelOffset + 4], 255,
         "last pixel alpha")
+    expectEqual(u32WriteCount, WIDTH * HEIGHT,
+        "each pixel is emitted with one 32-bit write")
 
     local invalidFrame = { {} }
     local invalid, invalidReason = surface:update(invalidFrame, vdp)

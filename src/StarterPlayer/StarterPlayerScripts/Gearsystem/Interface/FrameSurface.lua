@@ -56,10 +56,10 @@ function FrameSurface.new(options)
         end
     end
 
-    local writeU8 = options.writeU8
-    if writeU8 == nil then
-        writeU8 = function(pixelBuffer, offset, value)
-            buffer.writeu8(pixelBuffer, offset, value)
+    local writeU32 = options.writeU32
+    if writeU32 == nil then
+        writeU32 = function(pixelBuffer, offset, value)
+            buffer.writeu32(pixelBuffer, offset, value)
         end
     end
 
@@ -134,7 +134,7 @@ function FrameSurface.new(options)
     self.previousContents = previousContents
     self.pixelBuffer = pixelBuffer
     self.vector2New = vector2New
-    self.writeU8 = writeU8
+    self.writeU32 = writeU32
     self.destroyed = false
     self.updateCount = 0
     return self
@@ -179,10 +179,14 @@ function FrameSurface:update(frame, vdp)
 
             local color = palette[paletteIndex + 1]
             local offset = ((y - 1) * FRAME_WIDTH + (x - 1)) * 4
-            self.writeU8(self.pixelBuffer, offset, color[1])
-            self.writeU8(self.pixelBuffer, offset + 1, color[2])
-            self.writeU8(self.pixelBuffer, offset + 2, color[3])
-            self.writeU8(self.pixelBuffer, offset + 3, ALPHA_OPAQUE)
+
+            -- buffer integer writes are little-endian, matching EditableImage
+            -- RGBA byte order: R, G, B, A. One write replaces four byte writes.
+            local packedRGBA = color[1]
+                + color[2] * 0x100
+                + color[3] * 0x10000
+                + ALPHA_OPAQUE * 0x1000000
+            self.writeU32(self.pixelBuffer, offset, packedRGBA)
         end
     end
 

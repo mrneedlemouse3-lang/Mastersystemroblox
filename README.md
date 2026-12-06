@@ -17,7 +17,7 @@ A base contém parser TMR SEGA não-invasivo com metadata de região/tamanho/che
 
 ## Desenvolvimento
 
-O projeto usa um mapeamento inicial para Rojo em default.project.json. Os scripts Luau e testes são adicionados incrementalmente na branch `bootstrap/gearssystem-foundation`, com commits pequenos e verificáveis. O núcleo não carrega ROMs de arquivos, não inclui BIOS e não reproduz áudio/vídeo por APIs Roblox nesta etapa; as saídas atuais são estruturas de frame e amostras PCM para integração posterior. O valor inicial do registrador $3E é $AB, um perfil de execução direta de cartucho equivalente ao estado comum após a seleção do cartucho pelo BIOS, e não uma simulação do power-on físico.
+O projeto usa um mapeamento inicial para Rojo em default.project.json. Os scripts Luau e testes são adicionados incrementalmente na branch `bootstrap/gearssystem-foundation`, com commits pequenos e verificáveis. O núcleo não carrega ROMs de arquivos nem inclui BIOS; a camada Interface possui um adaptador FrameSurface para apresentar frames por EditableImage, mas ainda falta o loop de reprodução local por sessão e a validação no Studio; PCM do PSG ainda não está ligado a uma saída de áudio Roblox. O valor inicial do registrador $3E é $AB, um perfil de execução direta de cartucho equivalente ao estado comum após a seleção do cartucho pelo BIOS, e não uma simulação do power-on físico.
 
 ## ROMs e licenciamento
 
