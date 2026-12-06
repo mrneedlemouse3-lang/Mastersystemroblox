@@ -13,7 +13,7 @@ Projeto de emulador Sega Master System em Luau para Roblox, com uma experiência
 
 ## Estado atual
 
-A base contém RAM do sistema, barramento de memória e espaço separado de I/O, paginação ROM pelo mapper Sega padrão, banco de registradores, ULA de 8 bits e um executor Z80 parcial. A CPU já oferece instruções de entrada/saída imediatas e pelo grupo ED, além de suporte externo a interrupções. Existem testes para RAM, mapper, barramento, I/O, ULA, registradores e execução de instruções; ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há CPU Z80 completa, VDP, áudio ou integração jogável, e a base ainda não é um emulador de jogos pronto.
+A base contém RAM do sistema, barramentos separados de memória e I/O, paginação ROM pelo mapper Sega padrão, banco de registradores, ULA de 8 bits, executor Z80 parcial e uma primeira camada CPU-facing do VDP (VRAM/CRAM, registradores e portas $BE/$BF). Existem testes para RAM, mapper, barramentos, VDP, ULA, registradores e execução de instruções; ainda precisam ser executados em Luau CLI ou Roblox Studio. Não há CPU Z80 completa, renderizador, temporização VDP, áudio ou integração jogável, e a base ainda não é um emulador de jogos pronto.
 
 ## Desenvolvimento
 
