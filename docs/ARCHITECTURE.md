@@ -43,11 +43,11 @@ A CPU foi iniciada com uma arquitetura em três unidades:
 2. ULA: ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC, com S, Z, Y, H, X, P/V, N e C.
 3. Executor: busca opcodes, atualiza PC/R, lê operandos, utiliza a ULA e o barramento, realiza operações de pilha e retorna o total agregado de T-states.
 
-O subconjunto atual inclui NOP, HALT, LDs básicos, operações de 8 bits, INC/DEC, ADD HL,rr, saltos relativos/absolutos e condicionais, DJNZ, CALL/RET, RST, PUSH/POP, EX, DI/EI, CPL, SCF e CCF.
+O subconjunto atual inclui NOP, HALT, LDs básicos, operações de 8 bits, INC/DEC, ADD HL,rr, saltos relativos/absolutos e condicionais, DJNZ, CALL/RET, RST, PUSH/POP, EX, DI/EI, CPL, SCF, CCF, DAA e as rotações RLCA/RRCA/RLA/RRA.
 
 ### Limites do executor
 
-Não é uma CPU Z80 completa nem uma emulação ciclo-a-ciclo. Estão pendentes os prefixos CB/ED/DD/FD, DAA, 16-bit ADC/SBC, instruções de bloco, I/O, atendimento de INT/NMI, atraso de EI, wait states, callbacks M-cycle, comportamento Q e validação completa de flags/timing. Os opcodes ainda não implementados falham explicitamente. HALT não pode sair do estado de parada até a criação do controlador de interrupções.
+Não é uma CPU Z80 completa nem uma emulação ciclo-a-ciclo. Estão pendentes os prefixos CB/ED/DD/FD, 16-bit ADC/SBC, rotações/deslocamentos prefixados, instruções de bloco, I/O, atendimento de INT/NMI, atraso de EI, wait states, callbacks M-cycle, comportamento Q e validação completa de flags/timing. Os opcodes ainda não implementados falham explicitamente. HALT não pode sair do estado de parada até a criação do controlador de interrupções.
 
 ## Referência externa
 
