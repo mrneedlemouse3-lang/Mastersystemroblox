@@ -305,6 +305,7 @@ function PSG:advanceTStates(tStateCount)
         return ticks
     end
 
+    local clocksBefore = self.totalPSGClocks
     local remaining = tStateCount
     while remaining > 0 do
         local untilPSGClock = INPUT_DIVIDER - self.clockDividerPhase
@@ -327,7 +328,7 @@ function PSG:advanceTStates(tStateCount)
             self:_pushSample(self:getMonoSample())
         end
     end
-    return self.totalPSGClocks
+    return self.totalPSGClocks - clocksBefore
 end
 
 function PSG:getSnapshot()
