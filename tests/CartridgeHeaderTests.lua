@@ -144,6 +144,31 @@ local function run()
             "unknown size warning")
     end
 
+    -- Known problematic checksum-range size codes are flagged without
+    -- discarding the header or inventing an invalidity decision.
+    do
+        local buggySize = CartridgeHeader.inspect(
+            makeROM(0xC000, 0x7FF0, 0x4D)
+        )
+        expectEqual(buggySize.declaredSizeBytes, 48 * 1024,
+            "48 KiB size code remains decoded")
+        assert(containsWarning(buggySize, "checksum issues"),
+            "known problematic checksum size code warning")
+    end
+
+    -- A matching signature with malformed remaining header bytes fails with
+    -- a clear byte-array validation error rather than a nil arithmetic error.
+    do
+        local malformed = makeROM(0x8000, 0x7FF0, 0x4C)
+        malformed[0x7FFA + 1] = "not-a-byte"
+        local ok, message = pcall(function()
+            CartridgeHeader.inspect(malformed)
+        end)
+        expectEqual(ok, false, "malformed TMR header byte")
+        assert(string.find(tostring(message), "TMR SEGA header byte", 1, true) ~= nil,
+            "malformed header reports the exact validation contract")
+    end
+
     -- Missing and truncated signatures return a safe not-present result.
     do
         local noHeader = CartridgeHeader.inspect(makeROM(0x8000, nil))
