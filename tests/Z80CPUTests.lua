@@ -3,6 +3,7 @@ local Core = game:GetService("ReplicatedStorage")
     :WaitForChild("Gearsystem")
     :WaitForChild("Core")
 local Z80CPU = require(Core:WaitForChild("Z80CPU"))
+local Z80ALU = require(Core:WaitForChild("Z80ALU"))
 local IOPortBus = require(Core:WaitForChild("IOPortBus"))
 
 local FLAG = {
@@ -1341,6 +1342,84 @@ local function run()
         expectEqual(cpu:step(), 23, "FDCB SET (IY+d),B T-states")
         expectEqual(memory[0x2FFF], 0x01, "FDCB SET memory result")
         expectEqual(registers:get8("B"), 0x01, "FDCB SET register copy")
+    end
+
+    -- Walk all 256 DDCB and all 256 FDCB final opcodes. The ALU helpers
+    -- provide the result oracle; this integration sweep verifies indexed
+    -- opcode fields, memory access, optional register copy, flags and cycles.
+    do
+        local rotationNames = {
+            "RLC", "RRC", "RL", "RR", "SLA", "SRA", "SLL", "SRL",
+        }
+        local registerNames = { "B", "C", "D", "E", "H", "L", false, "A" }
+
+        for _, prefix in ipairs({ 0xDD, 0xFD }) do
+            local indexName = prefix == 0xDD and "IX" or "IY"
+            local indexedAddress = prefix == 0xDD and 0x2000 or 0x3000
+            local highAddress = math.floor(indexedAddress / 0x100)
+
+            for cbOpcode = 0, 0xFF do
+                local group = math.floor(cbOpcode / 0x40)
+                local operation = math.floor(cbOpcode / 8) % 8
+                local registerCode = cbOpcode % 8
+                local initialValue = 0x96
+                local initialFlags = 0xC5
+                local cpu, memory = createMachine({
+                    [0] = prefix, [1] = 0xCB, [2] = 0, [3] = cbOpcode,
+                }, {
+                    AF = 0x69C5,
+                    BC = 0x8123,
+                    DE = 0x4455,
+                    HL = 0x2000,
+                    IX = 0x2000,
+                    IY = 0x3000,
+                })
+                local registers = cpu:getRegisters()
+                memory[indexedAddress] = initialValue
+
+                local expectedValue = initialValue
+                local expectedFlags = initialFlags
+                if group == 0 then
+                    expectedValue, expectedFlags = Z80ALU.rotateShift(
+                        initialValue, initialFlags, rotationNames[operation + 1]
+                    )
+                elseif group == 1 then
+                    local _, flags = Z80ALU.testBit(
+                        initialValue, operation, initialFlags, highAddress
+                    )
+                    expectedFlags = flags
+                elseif group == 2 then
+                    expectedValue = Z80ALU.resetBit(initialValue, operation)
+                else
+                    expectedValue = Z80ALU.setBit(initialValue, operation)
+                end
+
+                local cycles = group == 1 and 20 or 23
+                expectEqual(cpu:step(), cycles,
+                    string.format("%02X CB %02X T-states", prefix, cbOpcode))
+                expectEqual(registers:get16("PC"), 4,
+                    string.format("%02X CB %02X PC", prefix, cbOpcode))
+                expectEqual(registers:get8("R"), 2,
+                    string.format("%02X CB %02X refresh count", prefix, cbOpcode))
+                expectEqual(registers:get16("WZ"), indexedAddress,
+                    string.format("%02X CB %02X WZ", prefix, cbOpcode))
+                expectEqual(registers:get8("F"), expectedFlags,
+                    string.format("%02X CB %02X flags", prefix, cbOpcode))
+
+                if group == 1 then
+                    expectEqual(memory[indexedAddress], initialValue,
+                        string.format("%02X CB %02X BIT preserves memory", prefix, cbOpcode))
+                else
+                    expectEqual(memory[indexedAddress], expectedValue,
+                        string.format("%02X CB %02X memory result", prefix, cbOpcode))
+                    if registerCode ~= 6 then
+                        expectEqual(registers:get8(registerNames[registerCode + 1]),
+                            expectedValue,
+                            string.format("%02X CB %02X register copy", prefix, cbOpcode))
+                    end
+                end
+            end
+        end
     end
 
     -- A repeated DD/FD sequence uses the last index prefix. An ignored DD
