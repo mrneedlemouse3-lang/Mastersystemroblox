@@ -200,8 +200,9 @@ local function run()
         expectEqual(locked[1], 2, "vertical scroll remains active on left side")
         expectEqual(locked[193], 1, "rightmost eight columns ignore vertical scroll")
 
+        writeRegister(ports, 9, 0)
         writeRegister(ports, 0, 0x44) -- Mode 4 + horizontal scroll lock top two rows.
-        writeRegister(ports, 8, 8)
+        writeRegister(ports, 8, 7)
         local topLine = vdp:renderBackgroundLine(0)
         expectEqual(topLine[1], 1, "top two rows ignore horizontal scroll")
         local lowerLine = vdp:renderBackgroundLine(16)
