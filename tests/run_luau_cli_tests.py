@@ -35,6 +35,7 @@ TEST_MODULES = (
     "WorldSessionTests",
     "WorldSessionServiceTests",
     "FrameSurfaceTests",
+    "EmulationRunnerTests",
     "Z80CPUTests",
 )
 

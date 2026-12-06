@@ -23,3 +23,25 @@ Passe a mesma instância EditableImage para a TV interna e o telão externo atra
 O código usa AssetService:CreateEditableImage({Size = Vector2.new(256, 192)}), Content.fromObject(image), buffer.create/writeu32 (little-endian RGBA) e EditableImage:WritePixelsBuffer. O AssetService pode devolver nil se o orçamento editável do dispositivo estiver esgotado. EditableImage possui limites de memória no cliente; o uso requer habilitar Mesh/Image APIs nas configurações de segurança da experiência. A Engine documenta limite de uma EditableImage atualizada por frame no display side; compartilhar a imagem entre os dois ImageLabels é intencional. Esses requisitos precisam ser confirmados no Roblox Studio e em dispositivos de baixo desempenho antes de afirmar suporte de produção. Referências oficiais: https://create.roblox.com/docs/reference/engine/classes/EditableImage e https://create.roblox.com/docs/reference/engine/libraries/buffer.
 
 FrameSurface não assume nem cria TVs, SurfaceGuis ou modelos de casa; o bootstrap da experiência injeta os ImageLabels corretos. Os testes automatizados usam doubles para buffer e AssetService, validando conversão e ciclo de vida, mas não substituem execução na Engine Roblox.
+
+## EmulationRunner.lua
+
+EmulationRunner coordena uma instância Machine local no cliente e publica a saída pela FrameSurface injetada. O módulo não cria nem escolhe a ROM, não resolve a casa do jogador e não decide os papéis P1/P2; essas decisões pertencem à camada World e ao bootstrap da experiência.
+
+    local runner = EmulationRunner.new({
+        machine = machine,
+        surface = frameSurface,
+        runService = game:GetService("RunService"),
+        onAudioSamples = function(samples)
+            audioAdapter:writeMonoSamples(samples)
+        end,
+    })
+    assert(runner:start())
+
+O agendador usa RunService.PreRender e calcula o clock padrão de CPU em 3.579.545 Hz (NTSC) ou 3.546.893 Hz (PAL). A duração do frame vem de VDP:getTStatesPerScanline() × VDP:getScanlinesPerFrame(). O delta real entre frames é convertido em T-states; frações são acumuladas e os ciclos excedentes da última instrução ficam como dívida para a atualização seguinte. O limite maxCatchUpFrames restringe a recuperação depois de travamentos; ciclos e frames descartados ficam visíveis em getSnapshot().
+
+Um frame é apresentado apenas quando o contador do VDP muda. As amostras PCM são drenadas a cada avanço; onAudioSamples é opcional e recebe uma lista mono quando há dados. Sem adaptador de áudio, as amostras são descartadas em vez de permanecerem no buffer circular. A saída de áudio ainda depende de um adaptador compatível com as APIs Roblox e de validação no Studio/dispositivos.
+
+Chame stop() para pausar, start() para retomar, e destroy() ao encerrar. Por padrão o runner não destrói a superfície; use ownsSurface = true somente quando ele for o proprietário exclusivo dela.
+
+PreRender é um evento client-side e deve ser conectado por um LocalScript ou por um ModuleScript exigido por um LocalScript. RenderStepped é mantido apenas como fallback. O agendador é síncrono e executa Machine:runFor() durante PreRender; o custo em CPU, o frame pacing e a experiência em dispositivos móveis precisam de profiling no Roblox Studio antes de qualquer declaração de desempenho de produção. Referências oficiais: https://create.roblox.com/docs/reference/engine/classes/RunService e https://create.roblox.com/docs/reference/engine/classes/EditableImage.
