@@ -272,3 +272,9 @@ Os testes foram escritos e revisados estaticamente, mas ainda não executados: e
 A descrição oficial das instruções de bloco do Zilog Z80 especifica uma ordem diferente para entrada e saída. Em INI/IND/INIR/INDR, o valor original de B está nas linhas A8–A15 durante a leitura da porta; B é decrementado após a leitura e antes de atualizar o ponteiro/counter. Já em OUTI/OUTD/OTIR/OTDR, a CPU primeiro lê a memória, decrementa B e usa o B decrementado nas linhas A8–A15 durante a escrita na porta. C fornece as linhas A0–A7 em ambos os casos.
 
 Fontes consultadas: [Zilog Z80 CPU User Manual, seção INI/INIR/IND/INDR](https://www.zilog.com/docs/z80/um0080.pdf) e [seção OUTI/OTIR/OUTD/OTDR](https://www.zilog.com/docs/z80/um0080.pdf). As páginas foram verificadas por captura das instruções correspondentes. O código e os testes agora aplicam B original nas leituras IN e B decrementado nas escritas OUT. As verificações de INI/INIR/IND/INDR esperam os endereços com BC anterior à redução; OUTI/OUTD/OTIR/OTDR esperam o endereço alto com B já reduzido. A precisão dos demais sinais e do instante M-cycle permanece pendente.
+
+### Instrução base EX (SP),HL
+
+O Zilog Z80 CPU User Manual, seção `EX (SP),HL` (página impressa 127 do manual UM008011-0816), especifica a troca de H com `(SP+1)` e L com `(SP)`, preservando o próprio SP e as flags. O tempo é 19 T-states em cinco M-cycles. A implementação base foi adicionada ao executor: lê o word little-endian da pilha, grava HL antigo nos mesmos endereços, move o word lido para HL e atualiza WZ/MEMPTR com o novo valor de HL. `Z80CPUTests.lua` verifica bytes, SP, flags, WZ e tempo agregado.
+
+Fonte: [Zilog Z80 CPU User Manual, EX (SP),HL](https://www.zilog.com/docs/z80/um0080.pdf#page=141). Captura verificada: `turn256715view0`.
