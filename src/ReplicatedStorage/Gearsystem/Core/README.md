@@ -29,19 +29,19 @@ Z80CPU executa um subconjunto de instruções base, incluindo:
 - ADD/ADC/SUB/SBC/AND/XOR/OR/CP com registrador, (HL) ou imediato.
 - JR, JR cc, DJNZ, JP, JP cc, CALL, CALL cc, RET, RET cc e RST.
 - PUSH/POP BC, DE, HL e AF; EX AF,AF', EXX, EX DE,HL, LD SP,HL e JP (HL).
-- CPL, SCF e CCF.
+- CPL, SCF, CCF, DAA e as rotações do acumulador RLCA/RRCA/RLA/RRA.
 
 Cada step executa uma instrução completa e retorna o total agregado de T-states dessa instrução. runFor consome instruções inteiras até atingir ou ultrapassar o orçamento solicitado. O contador R é incrementado no fetch do opcode e nos ciclos repetidos de HALT.
 
 ## Limitações explícitas do executor
 
-O executor não é um Z80 completo nem ciclo-a-ciclo. Ainda faltam CB/ED/DD/FD, operações de 16 bits ADC/SBC, DAA, rotações e deslocamentos, instruções de bloco, I/O, reconhecimento/atendimento de INT e NMI, atraso de EI, callbacks de cada M-cycle, wait states, comportamento Q e algumas regras de flags/ciclos não documentadas.
+O executor não é um Z80 completo nem ciclo-a-ciclo. Ainda faltam CB/ED/DD/FD, operações de 16 bits ADC/SBC, rotações e deslocamentos dos grupos prefixados, instruções de bloco, I/O, reconhecimento/atendimento de INT e NMI, atraso de EI, callbacks de cada M-cycle, wait states, comportamento Q e algumas regras de flags/ciclos não documentadas.
 
 Os opcodes não implementados geram erro explícito. HALT permanece ativo porque o controlador de interrupções ainda não existe. DI/EI atualizam IFF1/IFF2, mas ainda não existe arbitragem de interrupções.
 
 ## Testes
 
-Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
+Z80CPUTests cobre carregamento e fluxo de dados, ULA integrada, flags, DAA em soma/subtração BCD, rotações do acumulador, pilha CALL/RET, JR condicional, ADD HL,BC, RST, wrap de PC, HALT, DI/EI e runFor. Z80ALUTests inclui verificação exaustiva de DAA e das quatro rotações para todos os valores de A e ambos os estados de carry. Os testes estão escritos, mas precisam ser executados em Luau CLI ou Roblox Studio antes de serem considerados aprovados.
 
 ## Componentes planejados
 
