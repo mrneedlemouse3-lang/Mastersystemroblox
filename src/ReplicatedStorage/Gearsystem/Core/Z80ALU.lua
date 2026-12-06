@@ -360,7 +360,7 @@ end
 
 -- BIT preserves carry, sets H, clears N, and mirrors Z into P/V.
 -- undocumentedSource optionally supplies the source for flag bits X/Y;
--- for BIT (HL), the CPU passes the high byte of the effective address.
+-- for BIT (HL), the CPU passes the high byte of its internal MEMPTR/WZ latch.
 function Z80ALU.testBit(value, bitIndex, previousFlags, undocumentedSource)
     value = assertByte(value, "Value")
     assert(
