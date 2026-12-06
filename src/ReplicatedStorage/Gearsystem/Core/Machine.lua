@@ -42,7 +42,8 @@ function Machine.new(romBytes, options)
     assert(type(options) == "table", "Machine options must be a table")
 
     local self = setmetatable({}, Machine)
-    self.memory = Memory.new(options.ramFillValue)
+    self.ramFillValue = options.ramFillValue or 0
+    self.memory = Memory.new(self.ramFillValue)
     self.mapper = SegaMapper.new(romBytes)
     self.memoryBus = Bus.new(self.memory, self.mapper)
     self.ioBus = IOPortBus.new(options.unmappedIOValue)
@@ -83,7 +84,7 @@ function Machine:reset(cpuState)
         self.initialCPUState = copyState(cpuState)
     end
 
-    self.memory:reset()
+    self.memory:reset(self.ramFillValue)
     self.mapper:reset()
     self.vdp:reset()
     self.cpu:reset(self.initialCPUState)
@@ -107,7 +108,7 @@ function Machine:getSnapshot()
         totalTStates = self.totalTStates,
         cpuTotalTStates = self.cpu:getTotalTStates(),
         halted = self.cpu:isHalted(),
-        registers = self.cpu:getRegisters():getSnapshot(),
+        registers = self.cpu:getRegisters():snapshot(),
         frameCount = self.vdp.frameCount,
         scanline = self.vdp.scanline,
         tStatesIntoScanline = self.vdp.tStatesIntoScanline,
