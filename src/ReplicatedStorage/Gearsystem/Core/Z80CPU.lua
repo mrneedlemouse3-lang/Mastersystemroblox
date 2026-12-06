@@ -77,6 +77,8 @@ function Z80CPU.new(bus, initialState, ioBus)
     self.totalTStates = 0
     self.pendingNMI = false
     self.pendingINT = nil
+    self.intLineAsserted = false
+    self.intLineDataBusByte = 0xFF
     self.eiDelay = 0
     return self
 end
@@ -87,6 +89,8 @@ function Z80CPU:reset(initialState)
     self.totalTStates = 0
     self.pendingNMI = false
     self.pendingINT = nil
+    self.intLineAsserted = false
+    self.intLineDataBusByte = 0xFF
     self.eiDelay = 0
 end
 
@@ -106,6 +110,22 @@ end
 
 function Z80CPU:clearInterruptRequest()
     self.pendingINT = nil
+end
+
+function Z80CPU:setInterruptLine(asserted, dataBusByte)
+    assert(type(asserted) == "boolean", "INT line state must be a boolean")
+    if dataBusByte == nil then
+        dataBusByte = 0xFF -- SMS VDP drives RST $38 in IM 0
+    end
+    assert(type(dataBusByte) == "number" and dataBusByte % 1 == 0
+        and dataBusByte >= 0 and dataBusByte <= 0xFF,
+        "Interrupt data bus byte must be an integer from 0 to 255")
+    self.intLineAsserted = asserted
+    self.intLineDataBusByte = dataBusByte
+end
+
+function Z80CPU:isINTLineAsserted()
+    return self.intLineAsserted
 end
 
 function Z80CPU:getRegisters()
@@ -698,8 +718,12 @@ function Z80CPU:_servicePendingInterrupt()
         return 11
     end
 
-    if self.pendingINT ~= nil and registers.IFF1 and self.eiDelay == 0 then
+    if (self.pendingINT ~= nil or self.intLineAsserted)
+        and registers.IFF1 and self.eiDelay == 0 then
         local dataBusByte = self.pendingINT
+        if dataBusByte == nil then
+            dataBusByte = self.intLineDataBusByte
+        end
         local mode = registers:getInterruptMode()
         if mode == 0 then
             assert(dataBusByte >= 0xC7 and dataBusByte <= 0xFF
