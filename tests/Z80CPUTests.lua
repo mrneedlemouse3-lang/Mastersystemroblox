@@ -773,6 +773,147 @@ local function run()
         expectEqual(cpu:step(), 8, "ED 7F NOP alias")
     end
 
+    -- LDIR repeats by rewinding PC until BC reaches zero, then uses 16 T-states.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0xB0,
+            [0x2000] = 0x22, [0x2001] = 0x33,
+        }, { HL = 0x2000, DE = 0x3000, BC = 0x0002,
+            AF = 0x10C1 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 21, "LDIR repeat T-states")
+        expectEqual(memory[0x3000], 0x22, "LDIR first byte")
+        expectEqual(registers:get16("PC"), 0, "LDIR rewinds PC")
+        expectEqual(registers:get16("BC"), 1, "LDIR decrements byte count")
+        expectEqual(registers:get16("HL"), 0x2001, "LDIR increments source")
+        expectEqual(registers:get16("DE"), 0x3001, "LDIR increments destination")
+        expectEqual(registers:get8("F"), 0xE5, "LDIR intermediate flags")
+
+        expectEqual(cpu:step(), 16, "LDIR final iteration T-states")
+        expectEqual(memory[0x3001], 0x33, "LDIR second byte")
+        expectEqual(registers:get16("PC"), 2, "LDIR exits after BC reaches zero")
+        expectEqual(registers:get16("BC"), 0, "LDIR completes count")
+        expectEqual(registers:get8("F"), 0xE1, "LDIR final flags clear P/V")
+    end
+
+    -- LDD runs the same transfer in the reverse direction without repeating.
+    do
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0xA8,
+            [0x2001] = 0x42,
+        }, { HL = 0x2001, DE = 0x3001, BC = 1, AF = 0x0001 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 16, "LDD T-states")
+        expectEqual(memory[0x3001], 0x42, "LDD copied byte")
+        expectEqual(registers:get16("HL"), 0x2000, "LDD decrements source")
+        expectEqual(registers:get16("DE"), 0x3000, "LDD decrements destination")
+        expectEqual(registers:get16("BC"), 0, "LDD decrements counter")
+        expectEqual(registers:get8("F"), 0x01, "LDD preserves carry")
+    end
+
+    -- CPIR searches until a byte matches or BC becomes zero.
+    do
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0xB1,
+            [0x2100] = 0x11, [0x2101] = 0x44,
+        }, { HL = 0x2100, BC = 2, AF = 0x44C1 })
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 21, "CPIR non-match repeat T-states")
+        expectEqual(registers:get16("PC"), 0, "CPIR rewinds on non-match")
+        expectEqual(registers:get16("HL"), 0x2101, "CPIR advances search pointer")
+        expectEqual(registers:get16("BC"), 1, "CPIR decrements count")
+        expectEqual(registers:get8("F") ~= 0, true, "CPIR updates compare flags")
+
+        expectEqual(cpu:step(), 16, "CPIR match completion T-states")
+        expectEqual(registers:get16("PC"), 2, "CPIR exits on match")
+        expectEqual(registers:get16("BC"), 0, "CPIR reaches zero count")
+        expectEqual(bit32.band(registers:get8("F"), FLAG.Z), FLAG.Z,
+            "CPIR sets Z on matching byte")
+        expectEqual(bit32.band(registers:get8("F"), FLAG.PV), 0,
+            "CPIR clears P/V when count reaches zero")
+        expectEqual(bit32.band(registers:get8("F"), FLAG.C), FLAG.C,
+            "CPIR preserves carry")
+    end
+
+    -- INI uses decremented B on the upper I/O address lines and stores the
+    -- received byte at (HL) before advancing the memory pointer.
+    do
+        local ioBus = { readAddress = nil, value = 0x80 }
+        function ioBus:read(address)
+            self.readAddress = address
+            return self.value
+        end
+        function ioBus:write(_, _)
+            return true
+        end
+
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0xA2,
+        }, { BC = 0x0210, HL = 0xC100 }, ioBus)
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 16, "INI T-states")
+        expectEqual(ioBus.readAddress, 0x0110, "INI port address uses decremented B")
+        expectEqual(memory[0xC100], 0x80, "INI stores input byte")
+        expectEqual(registers:get16("BC"), 0x0110, "INI decrements B")
+        expectEqual(registers:get16("HL"), 0xC101, "INI increments HL")
+        expectEqual(registers:get8("F"), 0x06, "INI flags")
+    end
+
+    -- INIR repeats while B remains nonzero, updating the high I/O address byte
+    -- on each pass and stopping with a normal 16-T-state final iteration.
+    do
+        local ioBus = { readAddresses = {}, value = 0x80 }
+        function ioBus:read(address)
+            table.insert(self.readAddresses, address)
+            return self.value
+        end
+        function ioBus:write(_, _)
+            return true
+        end
+
+        local cpu, memory = createMachine({
+            [0] = 0xED, [1] = 0xB2,
+        }, { BC = 0x0210, HL = 0xC100 }, ioBus)
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 21, "INIR repeated iteration T-states")
+        expectEqual(ioBus.readAddresses[1], 0x0110, "INIR first port address")
+        expectEqual(registers:get16("PC"), 0, "INIR rewinds PC")
+        expectEqual(registers:get8("B"), 1, "INIR decrements B")
+
+        expectEqual(cpu:step(), 16, "INIR final iteration T-states")
+        expectEqual(ioBus.readAddresses[2], 0x0010, "INIR final port address")
+        expectEqual(registers:get16("PC"), 2, "INIR exits when B reaches zero")
+        expectEqual(registers:get16("HL"), 0xC102, "INIR advances HL twice")
+        expectEqual(memory[0xC100], 0x80, "INIR first input byte")
+        expectEqual(memory[0xC101], 0x80, "INIR second input byte")
+        expectEqual(bit32.band(registers:get8("F"), FLAG.Z), FLAG.Z,
+            "INIR sets Z when B becomes zero")
+    end
+
+    -- OUTI uses BC before decrementing B, outputs (HL), then advances HL.
+    do
+        local ioBus = { writeAddress = nil, writeValue = nil }
+        function ioBus:read(_)
+            return 0xFF
+        end
+        function ioBus:write(address, value)
+            self.writeAddress = address
+            self.writeValue = value
+        end
+
+        local cpu = createMachine({
+            [0] = 0xED, [1] = 0xA3,
+            [0xC100] = 0x7F,
+        }, { BC = 0x0210, HL = 0xC100 }, ioBus)
+        local registers = cpu:getRegisters()
+        expectEqual(cpu:step(), 16, "OUTI T-states")
+        expectEqual(ioBus.writeAddress, 0x0210, "OUTI port address uses original BC")
+        expectEqual(ioBus.writeValue, 0x7F, "OUTI outputs memory byte")
+        expectEqual(registers:get16("BC"), 0x0110, "OUTI decrements B")
+        expectEqual(registers:get16("HL"), 0xC101, "OUTI increments HL")
+        expectEqual(registers:get8("F"), 0, "OUTI flags")
+    end
+
     -- Unsupported prefixes fail loudly instead of silently becoming NOP.
     do
         local cpu = createMachine({ [0] = 0xDD })
