@@ -69,6 +69,40 @@ O módulo não carrega ROMs, não cria uma Machine e não sincroniza o instante 
 
 O sender mantém separado o estado confirmado pelo servidor e as transições locais ainda pendentes. Snapshots incorporam sequências aceitas e removem apenas comandos confirmados; RequestResult de rejeição usa {reason, inputEpoch, sequence} para descartar somente a transição correspondente. Assim uma rejeição atrasada não cancela botões posteriores independentes. A suíte cobre entradas sobrepostas, eco do servidor enquanto outra entrada está pendente e reconciliação por rejeição identificada.
 
+## SessionInputBindings.lua
+
+SessionInputBindings liga uma instância ativa de SessionInputSender ao ContextActionService local. O adaptador não determina papel, casa ou autorização; só deve ser criado para o jogador que controla aquela casa e destruído ao deixar a vaga.
+
+    local keyMap = {
+        Up = { Enum.KeyCode.W, Enum.KeyCode.Up, Enum.KeyCode.DPadUp },
+        Down = { Enum.KeyCode.S, Enum.KeyCode.Down, Enum.KeyCode.DPadDown },
+        Left = { Enum.KeyCode.A, Enum.KeyCode.Left, Enum.KeyCode.DPadLeft },
+        Right = { Enum.KeyCode.D, Enum.KeyCode.Right, Enum.KeyCode.DPadRight },
+        Button1 = { Enum.KeyCode.Z, Enum.KeyCode.ButtonA },
+        Button2 = { Enum.KeyCode.X, Enum.KeyCode.ButtonB },
+    }
+
+    local bindings = SessionInputBindings.new({
+        contextActionService = game:GetService("ContextActionService"),
+        sender = inputSender,
+        keyMap = keyMap,
+        actionNamePrefix = "House_" .. houseId,
+        createTouchButtons = true,
+        inputStates = {
+            Begin = Enum.UserInputState.Begin,
+            End = Enum.UserInputState.End,
+            Cancel = Enum.UserInputState.Cancel,
+            Sink = Enum.ContextActionResult.Sink,
+        },
+    })
+    assert(bindings:bind())
+
+Forneça ao mapa pelo menos uma tecla/dispositivo por botão; é possível incluir várias teclas, setas e gamepads no mesmo controle. O módulo acompanha cada InputObject separadamente, portanto soltar W não libera a direção enquanto a seta para cima continuar pressionada. Com createTouchButtons = true, o ContextActionService cria controles móveis; touchButtonOptions aceita title e position por botão. Ajuste keyMap e posição/títulos conforme o layout real de controles da experiência.
+
+Se uma tecla ficar pressionada enquanto o sender está inativo, o estado físico é guardado sem enviar entrada. Depois de aplicar um snapshot que torne o jogador P1/P2, chame bindings:refresh() para reconciliar teclas que continuam pressionadas. Não chame refresh após uma rejeição de proximidade: isso poderia reenviar imediatamente um comando que acabou de ser recusado. Chame destroy() ao sair da sessão; ele tenta liberar os botões ativos e remove todas as ações do ContextActionService.
+
+O módulo recebe os estados Begin/End/Cancel e o resultado Sink por injeção, permitindo testes sem Enum/Engine Roblox. A suíte usa doubles do ContextActionService e SessionInputSender; o posicionamento, aparência e comportamento efetivo dos botões móveis precisam ser validados no Studio em tela pequena e dispositivos com gamepad.
+
 ## StudioAudioStreamWriterAdapter.lua
 
 O adaptador implementa o contrato `writeMonoSamples(samples)` usado pelo EmulationRunner e converte cada amostra em Float32 num buffer Luau. Ele respeita `AudioStreamWriter:Space()`, envia somente a quantidade de frames disponível por `Write({buffer})` e mantém uma fila limitada quando há backpressure. Se a fila enche, descarta as amostras mais antigas para impedir latência crescente. `getSnapshot()` expõe contagens aceitas, escritas, descartadas e clipadas.
