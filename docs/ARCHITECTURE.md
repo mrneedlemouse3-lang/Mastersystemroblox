@@ -31,21 +31,25 @@ O contrato atual é dividido em módulos sem dependência de serviços Roblox:
 - Memory.lua implementa apenas a RAM de trabalho e seu espelhamento.
 - SegaMapper.lua implementa seleção de bancos ROM de 16 KiB.
 - Bus.lua encaminha leituras para cartucho ou RAM e encaminha escritas do cartucho; na faixa de RAM, também grava no espelho de memória.
+- Z80Registers.lua mantém os pares primários e alternativos, indexadores, contador R e flip-flops/modo de interrupção.
 - Z80ALU.lua implementa operações aritméticas e lógicas puras de 8 bits e devolve as flags ao futuro processador.
 
 ## CPU Z80: estado do trabalho
 
-A primeira unidade de execução desenvolvida é a ULA de 8 bits: ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC. Ela calcula S, Z, Y, H, X, P/V, N e C, sem manter registradores internos. Isso mantém a lógica testável e permite que a CPU controle explicitamente A, F, BC, DE, HL e ciclos T.
+A primeira base de estado do processador agora está separada em duas unidades:
 
-A implementação ainda não é um processador. Faltam banco de registradores e registradores alternativos, fetch/decode, tabela de opcodes, ciclos T por instrução, operações de 16 bits, rotações/deslocamentos, instruções prefixadas, HALT, INT/NMI, modos de interrupção e temporização das transferências de memória.
+1. Register file: pares AF/BC/DE/HL e pares alternativos, IX/IY, SP/PC/WZ, I/R, IFF1/IFF2 e modo IM 0/1/2. EX AF,AF' e EXX têm operações próprias; R incrementa apenas os sete bits inferiores.
+2. ULA: ADD/ADC, SUB/SBC, CP, AND, XOR, OR, INC e DEC, com S, Z, Y, H, X, P/V, N e C.
+
+Essa separação deixa a futura CPU responsável pelo fetch/decode, leitura/escrita no barramento, atualização do PC, ciclos T, interrupções e decisão de quando gravar os resultados nos registradores. Ainda faltam operações de 16 bits, rotações/deslocamentos, DAA, prefixos CB/ED/DD/FD, comportamento Q, HALT e execução integral de opcodes.
 
 ## Referência externa
 
-A estrutura de estado do processador, as máscaras de flags e as tabelas de ciclos são estudadas a partir do repositório Gearsystem upstream. O snapshot, links para os arquivos e observações sobre GPL-3.0 estão registrados em docs/GEARSYSTEM_REFERENCE.md. A ULA Luau deste repositório foi escrita como módulo independente; qualquer adaptação futura de código upstream exige revisão de licença e preservação de avisos.
+A estrutura do estado do processador, as máscaras de flags e as tabelas de ciclos são estudadas a partir do repositório Gearsystem upstream. O snapshot, links para os arquivos e observações sobre GPL-3.0 estão registrados em docs/GEARSYSTEM_REFERENCE.md. As unidades Luau deste repositório foram escritas como módulos independentes; qualquer adaptação futura de código upstream exige revisão de licença e preservação de avisos.
 
 ## Limitações explícitas
 
-Esta é uma primeira camada de acesso à memória e uma ULA isolada, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, portas I/O, BIOS, interrupções, CPU e regras específicas de placas ainda não estão implementados. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
+Esta é uma primeira camada de acesso à memória, um register file e uma ULA isolada, não um subsistema de emulação completo. A RAM de cartucho, os demais efeitos dos bits de $FFFC, mappers alternativos, portas I/O, BIOS, CPU executável, VDP, áudio e regras específicas de placas ainda não estão implementados. O banco selecionado do mapper atual é reduzido ao número de bancos disponíveis; isso precisa de validação adicional para tamanhos incomuns e hardware de decodificação parcial.
 
 ## Regras de engenharia
 
@@ -57,7 +61,7 @@ Esta é uma primeira camada de acesso à memória e uma ULA isolada, não um sub
 
 ## Estado deste commit
 
-O núcleo possui RAM de trabalho, barramento de memória inicial, paginação ROM pelo mapper Sega padrão e uma ULA Z80 parcial de 8 bits, com testes sintéticos/exaustivos escritos para essas unidades. Ainda não contém CPU Z80 completa, RAM de cartucho, VDP fiel a ciclos, áudio integrado funcional ou compatibilidade comprovada com ROMs reais. Os testes ainda precisam ser executados em Luau CLI ou Roblox Studio. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
+O núcleo possui RAM de trabalho, barramento de memória inicial, paginação ROM pelo mapper Sega padrão, register file Z80 e ULA de 8 bits, com testes sintéticos/exaustivos escritos para essas unidades. Ainda não contém CPU Z80 executável, RAM de cartucho, VDP fiel a ciclos, áudio integrado funcional ou compatibilidade comprovada com ROMs reais. Os testes ainda precisam ser executados em Luau CLI ou Roblox Studio. Não distribuir ROMs comerciais; somente conteúdo próprio, de domínio público ou devidamente licenciado.
 
 ## Licenciamento
 
