@@ -162,6 +162,91 @@ local function run()
     expectEqual(updated, false, "destroyed surface cannot update")
     expectEqual(updateCount, "destroyed", "destroyed update reason")
 
+
+    -- A failure while assigning the second display must roll back the first.
+    local rollbackImage = { destroyed = false }
+    function rollbackImage:Destroy()
+        self.destroyed = true
+    end
+    local rollbackAssetService = {}
+    function rollbackAssetService:CreateEditableImage()
+        return rollbackImage
+    end
+    local firstRollbackLabel = { ImageContent = "first-original" }
+    local secondRollbackLabel = setmetatable({}, {
+        __index = function(_, key)
+            if key == "ImageContent" then
+                return "second-original"
+            end
+            return nil
+        end,
+        __newindex = function(_, key)
+            if key == "ImageContent" then
+                error("simulated ImageContent assignment failure")
+            end
+            rawset(_, key, nil)
+        end,
+    })
+    local rolledBack, rollbackReason = FrameSurface.new({
+        assetService = rollbackAssetService,
+        imageLabels = { firstRollbackLabel, secondRollbackLabel },
+        vector2New = function(x, y)
+            return { X = x, Y = y }
+        end,
+        contentFromObject = function(editableImage)
+            return { object = editableImage }
+        end,
+        createBuffer = createBuffer,
+        writeU32 = writeU32,
+    })
+    expectEqual(rolledBack, nil,
+        "partial display assignment does not create a surface")
+    expectEqual(rollbackReason, "image_label_assignment_failed",
+        "partial display assignment failure reason")
+    expectEqual(firstRollbackLabel.ImageContent, "first-original",
+        "earlier display assignment is rolled back")
+    expectEqual(rollbackImage.destroyed, true,
+        "image is destroyed after display assignment rollback")
+
+    -- Buffer allocation happens after labels are assigned; it must also roll
+    -- back every label and release the just-created EditableImage.
+    local bufferFailureImage = { destroyed = false }
+    function bufferFailureImage:Destroy()
+        self.destroyed = true
+    end
+    local bufferFailureAssetService = {}
+    function bufferFailureAssetService:CreateEditableImage()
+        return bufferFailureImage
+    end
+    local bufferFailureTV = { ImageContent = "tv-before-buffer-failure" }
+    local bufferFailureBillboard = {
+        ImageContent = "billboard-before-buffer-failure",
+    }
+    local noSurface, bufferFailureReason = FrameSurface.new({
+        assetService = bufferFailureAssetService,
+        imageLabels = { bufferFailureTV, bufferFailureBillboard },
+        vector2New = function(x, y)
+            return { X = x, Y = y }
+        end,
+        contentFromObject = function(editableImage)
+            return { object = editableImage }
+        end,
+        createBuffer = function()
+            error("simulated buffer allocation failure")
+        end,
+        writeU32 = writeU32,
+    })
+    expectEqual(noSurface, nil, "buffer allocation failure rejects surface")
+    expectEqual(bufferFailureReason, "pixel_buffer_unavailable",
+        "buffer allocation failure reason")
+    expectEqual(bufferFailureTV.ImageContent, "tv-before-buffer-failure",
+        "TV content is rolled back after buffer failure")
+    expectEqual(bufferFailureBillboard.ImageContent,
+        "billboard-before-buffer-failure",
+        "billboard content is rolled back after buffer failure")
+    expectEqual(bufferFailureImage.destroyed, true,
+        "image is released after buffer failure")
+
     return true
 end
 
