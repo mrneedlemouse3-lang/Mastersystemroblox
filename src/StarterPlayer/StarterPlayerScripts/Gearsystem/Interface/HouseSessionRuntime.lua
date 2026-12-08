@@ -29,15 +29,17 @@ function HouseSessionRuntime.new(options)
         and type(bridge.stop) == "function"
         and type(bridge.suspendUpdates) == "function"
         and type(bridge.resumeUpdates) == "function"
-        and type(bridge.requestReplaySnapshot) == "function",
-        "A replay-capable SessionInputClientBridge is required")
+        and type(bridge.requestReplaySnapshot) == "function"
+        and type(bridge.destroy) == "function",
+        "A replay-capable, destroyable SessionInputClientBridge is required")
 
     local runner = options.runner
     assert(type(runner) == "table"
         and type(runner.start) == "function"
         and type(runner.stop) == "function"
-        and type(runner.machine) == "table",
-        "An EmulationRunner with its Machine is required")
+        and type(runner.machine) == "table"
+        and type(runner.destroy) == "function",
+        "A destroyable EmulationRunner with its Machine is required")
 
     local replayer = options.replayer
     assert(type(replayer) == "table"
@@ -408,13 +410,40 @@ function HouseSessionRuntime:destroy()
     if self.destroyed then
         return true
     end
-    local stopped, reason = self:stop()
+
+    -- stop() disconnects the live loops first. Then release the owned runner
+    -- surface and the bridge's bindings/router/sender even if one cleanup fails.
+    local stopped, stopReason = self:stop()
+    local runnerOK, runnerResult, runnerReason = pcall(
+        self.runner.destroy,
+        self.runner
+    )
+    local bridgeOK, bridgeResult, bridgeReason = pcall(
+        self.bridge.destroy,
+        self.bridge
+    )
+
     self.destroyed = true
     self.phase = "destroyed"
+
     if not stopped then
-        self.lastError = reason
-        return false, reason
+        self.lastError = stopReason or "session_stop_failed"
+        return false, self.lastError
     end
+    if not runnerOK or runnerResult ~= true then
+        self.lastError = runnerOK
+            and (runnerReason or "runner_destroy_failed")
+            or "runner_destroy_failed"
+        return false, self.lastError
+    end
+    if not bridgeOK or bridgeResult ~= true then
+        self.lastError = bridgeOK
+            and (bridgeReason or "bridge_destroy_failed")
+            or "bridge_destroy_failed"
+        return false, self.lastError
+    end
+
+    self.lastError = nil
     return true
 end
 

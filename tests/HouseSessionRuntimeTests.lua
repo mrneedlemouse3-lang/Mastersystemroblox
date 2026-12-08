@@ -55,13 +55,22 @@ local function newFixture(options)
     local heartbeat = newSignal()
     local scheduled = {}
     local machine = {}
-    local runner = { machine = machine, starts = 0, stops = 0 }
+    local runner = {
+        machine = machine,
+        starts = 0,
+        stops = 0,
+        destroys = 0,
+    }
     function runner:start()
         self.starts = self.starts + 1
         return true
     end
     function runner:stop()
         self.stops = self.stops + 1
+        return true
+    end
+    function runner:destroy()
+        self.destroys = self.destroys + 1
         return true
     end
 
@@ -95,6 +104,7 @@ local function newFixture(options)
         suspended = false,
         resumes = 0,
         requests = 0,
+        destroys = 0,
         onSessionUpdate = options.previousCallback,
         replay = newReplay(options.replayServerTime or 100),
     }
@@ -129,6 +139,11 @@ local function newFixture(options)
     end
     function bridge:getSnapshot()
         return { updatesSuspended = self.suspended }
+    end
+    function bridge:destroy()
+        self.destroys = self.destroys + 1
+        self.stopped = true
+        return true
     end
 
     local now = options.now or 100
@@ -222,6 +237,10 @@ local function run()
     expectEqual(fixture.bridge.stopped, true,
         "stop disconnects bridge listeners")
     expectEqual(fixture.runtime:destroy(), true, "runtime destroys")
+    expectEqual(fixture.runner.destroys, 1,
+        "destroy releases the runner and its owned display surface")
+    expectEqual(fixture.bridge.destroys, 1,
+        "destroy releases bridge bindings, router and sender")
 
     local failed = newFixture({
         loadResult = false,

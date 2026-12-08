@@ -155,3 +155,7 @@ O núcleo possui RAM de trabalho, parser TMR SEGA não-invasivo e verificação 
 ## Licenciamento
 
 Antes de incorporar ou adaptar código do projeto Gearsystem upstream, revisar e cumprir a GPL-3.0 e preservar avisos de copyright. Não copiar código de terceiros sem registrar origem e licença. Definir explicitamente a licença final deste repositório antes de distribuir builds.
+
+## Encerramento do runtime de uma casa
+
+`HouseSessionRuntime` coordena recursos criados para uma única sessão local. Seu método `stop()` interrompe o runner, desconecta os listeners do bridge e invalida respostas assíncronas pendentes, mas mantém os objetos reutilizáveis. Quando a sessão local deixa de existir, o chamador deve usar `destroy()`: ele executa primeiro `stop()`, depois destrói o `EmulationRunner` (que libera a superfície se for seu proprietário) e o `SessionInputClientBridge` (que destrói bindings, router e sender). A limpeza de cada componente é tentada mesmo se outra etapa falhar; o primeiro erro é devolvido ao chamador. Os componentes entregues ao runtime devem, portanto, ser instâncias dedicadas àquela casa e não compartilhadas com outra sessão.
