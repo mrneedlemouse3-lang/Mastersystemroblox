@@ -133,8 +133,37 @@ function SessionService:_canAccessHouse(player, house)
 end
 
 function SessionService:_connect(signal, callback)
-    local connection = signal:Connect(callback)
+    local connected, connection = pcall(function()
+        return signal:Connect(callback)
+    end)
+    if not connected or connection == nil
+        or type(connection.Disconnect) ~= "function" then
+        return false, "remote_connection_failed"
+    end
     table.insert(self.connections, connection)
+    return true
+end
+
+function SessionService:_disconnectConnections()
+    for _, connection in ipairs(self.connections) do
+        pcall(function()
+            connection:Disconnect()
+        end)
+    end
+    table.clear(self.connections)
+end
+
+function SessionService:_unbindReplaySnapshot()
+    if self.replaySnapshotRemote ~= nil
+        and self.replaySnapshotCallback ~= nil then
+        pcall(function()
+            if self.replaySnapshotRemote.OnServerInvoke
+                == self.replaySnapshotCallback then
+                self.replaySnapshotRemote.OnServerInvoke = nil
+            end
+        end)
+        self.replaySnapshotCallback = nil
+    end
 end
 
 function SessionService:_sendResult(player, operation, succeeded, value)
@@ -345,47 +374,53 @@ function SessionService:start()
         self.replaySnapshotCallback = callback
     end
 
-    self.started = true
-    self:_connect(self.remotes.StartSession.OnServerEvent, function(...)
-        self:_handleStart(...)
-    end)
-    self:_connect(self.remotes.JoinPlayer2.OnServerEvent, function(...)
-        self:_handleJoinPlayer2(...)
-    end)
-    self:_connect(self.remotes.WatchHouse.OnServerEvent, function(...)
-        self:_handleWatch(...)
-    end)
-    self:_connect(self.remotes.SubmitInput.OnServerEvent, function(...)
-        self:_handleInput(...)
-    end)
-    self:_connect(self.remotes.LeaveSession.OnServerEvent, function(...)
-        self:_handleLeave(...)
-    end)
-    self:_connect(self.players.PlayerRemoving, function(player)
-        self:_handlePlayerRemoving(player)
-    end)
+    local subscriptions = {
+        {
+            self.remotes.StartSession.OnServerEvent,
+            function(...) self:_handleStart(...) end,
+        },
+        {
+            self.remotes.JoinPlayer2.OnServerEvent,
+            function(...) self:_handleJoinPlayer2(...) end,
+        },
+        {
+            self.remotes.WatchHouse.OnServerEvent,
+            function(...) self:_handleWatch(...) end,
+        },
+        {
+            self.remotes.SubmitInput.OnServerEvent,
+            function(...) self:_handleInput(...) end,
+        },
+        {
+            self.remotes.LeaveSession.OnServerEvent,
+            function(...) self:_handleLeave(...) end,
+        },
+        {
+            self.players.PlayerRemoving,
+            function(player) self:_handlePlayerRemoving(player) end,
+        },
+    }
 
+    for _, subscription in ipairs(subscriptions) do
+        local connected, reason = self:_connect(
+            subscription[1],
+            subscription[2]
+        )
+        if not connected then
+            self:_disconnectConnections()
+            self:_unbindReplaySnapshot()
+            self.started = false
+            return false, reason
+        end
+    end
+
+    self.started = true
     return true
 end
 
 function SessionService:stop()
-    if self.replaySnapshotRemote ~= nil
-        and self.replaySnapshotCallback ~= nil then
-        pcall(function()
-            if self.replaySnapshotRemote.OnServerInvoke
-                == self.replaySnapshotCallback then
-                self.replaySnapshotRemote.OnServerInvoke = nil
-            end
-        end)
-        self.replaySnapshotCallback = nil
-    end
-
-    for _, connection in ipairs(self.connections) do
-        pcall(function()
-            connection:Disconnect()
-        end)
-    end
-    table.clear(self.connections)
+    self:_unbindReplaySnapshot()
+    self:_disconnectConnections()
     table.clear(self.lastReplaySnapshotAtByUserId)
     self.started = false
     return true

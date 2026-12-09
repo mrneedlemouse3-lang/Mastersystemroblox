@@ -159,3 +159,8 @@ Antes de incorporar ou adaptar código do projeto Gearsystem upstream, revisar e
 ## Encerramento do runtime de uma casa
 
 `HouseSessionRuntime` coordena recursos criados para uma única sessão local. Seu método `stop()` interrompe o runner, desconecta os listeners do bridge e invalida respostas assíncronas pendentes, mas mantém os objetos reutilizáveis. Quando a sessão local deixa de existir, o chamador deve usar `destroy()`: ele executa primeiro `stop()`, depois destrói o `EmulationRunner` (que libera a superfície se for seu proprietário) e o `SessionInputClientBridge` (que destrói bindings, router e sender). A limpeza de cada componente é tentada mesmo se outra etapa falhar; o primeiro erro é devolvido ao chamador. Os componentes entregues ao runtime devem, portanto, ser instâncias dedicadas àquela casa e não compartilhadas com outra sessão.
+
+
+## Inicialização transacional do serviço de sessões
+
+`SessionService:start()` só marca o serviço como iniciado depois que todas as seis assinaturas de eventos forem conectadas. Se qualquer conexão falhar ou não devolver um objeto desconectável, as conexões já abertas são desconectadas e o callback de `GetReplaySnapshot` é removido somente se ainda pertencer a esta instância. A inicialização retorna `false, "remote_connection_failed"`; o chamador pode corrigir a configuração e tentar novamente sem deixar listeners parciais ativos.

@@ -376,6 +376,57 @@ local function run()
     expectEqual(service.sessionManager:getSnapshot("house-one"), nil,
         "stopped service no longer handles requests")
 
+    -- Startup is transactional: if the final subscription fails, earlier
+    -- RemoteEvent listeners and the replay callback must all be rolled back.
+    local failingPlayers = {
+        GetPlayerByUserId = function(_, userId)
+            return players:GetPlayerByUserId(userId)
+        end,
+        GetPlayers = function()
+            return players:GetPlayers()
+        end,
+        PlayerRemoving = {
+            Connect = function()
+                error("injected PlayerRemoving connection failure")
+            end,
+        },
+    }
+    local retryService = SessionService.new({
+        players = failingPlayers,
+        remotes = remotes,
+        getServerTimeNow = function() return serverNow end,
+        resolveHouse = function(houseId) return houses[houseId] end,
+        resolveGame = function(gameId) return games[gameId] end,
+        canAccessHouse = function(player, house)
+            return house.access[player.UserId] == true
+        end,
+    })
+    local retryStarted, retryReason = retryService:start()
+    expectEqual(retryStarted, false,
+        "service startup rejects a failed subscription")
+    expectEqual(retryReason, "remote_connection_failed",
+        "startup reports a connection failure")
+    expectEqual(retryService.started, false,
+        "failed startup leaves the service stopped")
+    expectEqual(#retryService.connections, 0,
+        "failed startup disconnects every earlier subscription")
+    expectEqual(remotes.GetReplaySnapshot.OnServerInvoke, nil,
+        "failed startup unbinds its replay callback")
+    for _, remoteName in ipairs({
+        "StartSession", "JoinPlayer2", "WatchHouse",
+        "SubmitInput", "LeaveSession",
+    }) do
+        local signal = remotes[remoteName].OnServerEvent
+        local connectedCount = 0
+        for _, connection in ipairs(signal.listeners) do
+            if connection.connected then
+                connectedCount = connectedCount + 1
+            end
+        end
+        expectEqual(connectedCount, 0,
+            remoteName .. " listener is rolled back after startup failure")
+    end
+
     return true
 end
 
