@@ -1,0 +1,76 @@
+-- Server-owned registry of live house records.
+-- This module deliberately does not inspect Workspace or trust client data;
+-- the server bootstrap registers records after validating its own house model.
+local HouseRegistry = {}
+HouseRegistry.__index = HouseRegistry
+
+local function validHouseId(value)
+    return type(value) == "string" and string.match(value, "%S") ~= nil
+end
+
+local function validUserId(value)
+    return type(value) == "number" and value % 1 == 0
+        and value >= 1 and value < math.huge
+end
+
+function HouseRegistry.new()
+    return setmetatable({ records = {}, count = 0 }, HouseRegistry)
+end
+
+function HouseRegistry:register(record)
+    if type(record) ~= "table" then
+        return false, "invalid_house_record"
+    end
+    local houseId = record.id
+    if not validHouseId(houseId) or not validUserId(record.ownerUserId) then
+        return false, "invalid_house_identity"
+    end
+    if record.model == nil then
+        return false, "missing_house_model"
+    end
+    if self.records[houseId] ~= nil then
+        return false, "house_already_registered"
+    end
+    self.records[houseId] = record
+    self.count = self.count + 1
+    return true
+end
+
+function HouseRegistry:unregister(houseId, expectedRecord)
+    if not validHouseId(houseId) then
+        return false, "invalid_house_id"
+    end
+    local record = self.records[houseId]
+    if record == nil then
+        return false, "house_not_registered"
+    end
+    if expectedRecord ~= nil and record ~= expectedRecord then
+        return false, "house_record_mismatch"
+    end
+    self.records[houseId] = nil
+    self.count = self.count - 1
+    return true, record
+end
+
+function HouseRegistry:resolve(houseId)
+    if not validHouseId(houseId) then
+        return nil, "invalid_house_id"
+    end
+    local record = self.records[houseId]
+    if record == nil then
+        return nil, "house_not_registered"
+    end
+    return record
+end
+
+function HouseRegistry:isOwner(houseId, userId)
+    local record = self.records[houseId]
+    return record ~= nil and validUserId(userId)
+        and record.ownerUserId == userId
+end
+
+function HouseRegistry:getCount()
+    return self.count
+end
+
+return HouseRegistry

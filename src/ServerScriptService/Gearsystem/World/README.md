@@ -47,3 +47,8 @@ SessionInputRouter.lua fica em StarterPlayerScripts/Gearsystem/Interface. Ele co
 O servidor continua sendo a fonte de verdade: clientes enviam pedidos SubmitInput com inputEpoch e sequência; SessionService valida o jogador, a vaga e a proximidade da casa e retransmite apenas eventos aceitos. Cada entrada aceita incrementa a revisão e é acompanhada pelo snapshot completo da mesma revisão. O router aplica esse snapshot canônico e rejeita um evento cuja revisão já tenha sido ultrapassada, mesmo quando sua sequência ainda não é conhecida localmente. Cada cliente aplica o estado à sua própria Machine; áudio e vídeo não passam pelo servidor.
 
 Esse encaminhamento de botões não é, por si só, sincronização de emulação. O projeto ainda precisa coordenar o início de cada máquina, resolver ROMs de forma licenciada para cada cliente e definir como sincronizar/reconstruir o estado de espectadores que entram depois do início.
+
+
+## HouseRegistry.lua
+
+HouseRegistry mantém registros de casas vivos em memória. O bootstrap confiável do servidor deve validar o modelo e então chamar `register({id, ownerUserId, model})`. IDs duplicados são rejeitados; `resolve(houseId)` retorna o mesmo registro usado por `SessionService.resolveHouse`; `isOwner(houseId, userId)` pode alimentar `SessionManager.isHouseOwner`. `unregister(houseId, expectedRecord)` aceita uma identidade esperada para impedir que uma rotina de limpeza atrasada remova um registro substituto. O módulo não descobre modelos, não define regras de proximidade e não cria RemoteEvents; esses passos permanecem responsabilidade do bootstrap de servidor.

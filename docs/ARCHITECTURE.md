@@ -164,3 +164,7 @@ Antes de incorporar ou adaptar código do projeto Gearsystem upstream, revisar e
 ## Inicialização transacional do serviço de sessões
 
 `SessionService:start()` só marca o serviço como iniciado depois que todas as seis assinaturas de eventos forem conectadas. Se qualquer conexão falhar ou não devolver um objeto desconectável, as conexões já abertas são desconectadas e o callback de `GetReplaySnapshot` é removido somente se ainda pertencer a esta instância. A inicialização retorna `false, "remote_connection_failed"`; o chamador pode corrigir a configuração e tentar novamente sem deixar listeners parciais ativos.
+
+## Registro server-side de casas
+
+`HouseRegistry.lua` mantém o mapa em memória de registros de casas que o bootstrap confiável do servidor já validou. Cada registro exige `id`, `ownerUserId` e uma referência não nula a `model`; o módulo não procura modelos no Workspace nem aceita registro iniciado por cliente. IDs duplicados são rejeitados. `resolve(houseId)` fornece o registro para o callback `resolveHouse` do SessionService, e `isOwner(houseId, userId)` pode ser usado pelo callback `isHouseOwner`. A remoção aceita opcionalmente o objeto esperado e recusa limpar um registro diferente, protegendo contra callbacks de cleanup atrasados. O registry é apenas o índice de registros vivos: descoberta de modelos, autorização de proximidade, criação de remotes e associação de sessões ainda pertencem ao bootstrap de servidor, que não está implementado.
