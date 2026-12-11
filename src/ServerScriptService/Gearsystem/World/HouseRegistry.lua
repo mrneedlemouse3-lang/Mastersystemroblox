@@ -13,6 +13,11 @@ local function validUserId(value)
         and value >= 1 and value < math.huge
 end
 
+local function validModelReference(value)
+    local valueType = type(value)
+    return valueType == "table" or valueType == "userdata"
+end
+
 function HouseRegistry.new()
     return setmetatable({ records = {}, count = 0 }, HouseRegistry)
 end
@@ -27,6 +32,9 @@ function HouseRegistry:register(record)
     end
     if record.model == nil then
         return false, "missing_house_model"
+    end
+    if not validModelReference(record.model) then
+        return false, "invalid_house_model"
     end
     if self.records[houseId] ~= nil then
         return false, "house_already_registered"

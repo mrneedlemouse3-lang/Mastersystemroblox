@@ -37,6 +37,18 @@ local function run()
     expectEqual(registered, false, "record without a model is rejected")
     expectEqual(reason, "missing_house_model", "missing model reason")
 
+    for index, invalidModel in ipairs({ false, "Workspace.House", 42 }) do
+        registered, reason = registry:register({
+            id = "house-invalid-model-" .. tostring(index),
+            ownerUserId = 202,
+            model = invalidModel,
+        })
+        expectEqual(registered, false, "primitive model reference is rejected")
+        expectEqual(reason, "invalid_house_model", "invalid model reason")
+        expectEqual(registry:getCount(), 1,
+            "invalid model does not change registry count")
+    end
+
     local removed, removeReason = registry:unregister("house-alpha", {})
     expectEqual(removed, false, "stale cleanup cannot remove a replacement record")
     expectEqual(removeReason, "house_record_mismatch", "identity guard reason")
