@@ -52,3 +52,6 @@ Esse encaminhamento de botões não é, por si só, sincronização de emulaçã
 ## HouseRegistry.lua
 
 HouseRegistry mantém registros de casas vivos em memória. O bootstrap confiável do servidor deve validar o modelo e então chamar `register({id, ownerUserId, model})`. `model` deve ser uma referência de objeto (por exemplo, uma Instance do Roblox), não um nome, caminho textual, booleano ou número; referências ausentes retornam `missing_house_model` e valores primitivos retornam `invalid_house_model`. IDs duplicados são rejeitados; `resolve(houseId)` retorna o mesmo registro usado por `SessionService.resolveHouse`; `isOwner(houseId, userId)` pode alimentar `SessionManager.isHouseOwner`. `unregister(houseId, expectedRecord)` aceita uma identidade esperada para impedir que uma rotina de limpeza atrasada remova um registro substituto. O módulo não descobre modelos, não define regras de proximidade e não cria RemoteEvents; esses passos permanecem responsabilidade do bootstrap de servidor.
+
+
+A validação de `ownerUserId` aceita apenas inteiros positivos finitos dentro do intervalo seguro de inteiros do Luau (`1` a `9007199254740991`). Valores fracionários, não finitos, não positivos ou acima desse limite são rejeitados antes de alterar o registro.

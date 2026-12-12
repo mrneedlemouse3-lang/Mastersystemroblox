@@ -49,6 +49,38 @@ local function run()
             "invalid model does not change registry count")
     end
 
+    local invalidUserIds = {
+        0,
+        -1,
+        1.5,
+        math.huge,
+        0 / 0,
+        10000000000000000,
+    }
+    for index, invalidUserId in ipairs(invalidUserIds) do
+        registered, reason = registry:register({
+            id = "house-invalid-owner-" .. tostring(index),
+            ownerUserId = invalidUserId,
+            model = {},
+        })
+        expectEqual(registered, false, "invalid owner user id is rejected")
+        expectEqual(reason, "invalid_house_identity",
+            "invalid owner identity rejection reason")
+        expectEqual(registry:getCount(), 1,
+            "invalid owner does not change registry count")
+    end
+
+    registered, reason = registry:register({
+        id = "house-max-safe-owner",
+        ownerUserId = 9007199254740991,
+        model = {},
+    })
+    expectEqual(registered, true,
+        "maximum exactly representable integer user id is accepted")
+    expectEqual(registry:getCount(), 2,
+        "valid boundary owner increments registry count")
+    registry:unregister("house-max-safe-owner")
+
     local removed, removeReason = registry:unregister("house-alpha", {})
     expectEqual(removed, false, "stale cleanup cannot remove a replacement record")
     expectEqual(removeReason, "house_record_mismatch", "identity guard reason")

@@ -4,13 +4,15 @@
 local HouseRegistry = {}
 HouseRegistry.__index = HouseRegistry
 
+local MAX_SAFE_INTEGER = 9007199254740991
+
 local function validHouseId(value)
     return type(value) == "string" and string.match(value, "%S") ~= nil
 end
 
 local function validUserId(value)
     return type(value) == "number" and value % 1 == 0
-        and value >= 1 and value < math.huge
+        and value >= 1 and value <= MAX_SAFE_INTEGER
 end
 
 local function validModelReference(value)
