@@ -32,6 +32,16 @@ local function run()
     expectEqual(registry:getCount(), 1, "duplicate does not change count")
 
     registered, reason = registry:register({
+        id = "house-alpha-alias", ownerUserId = 303, model = model,
+    })
+    expectEqual(registered, false,
+        "one physical model cannot be registered under two house ids")
+    expectEqual(reason, "house_model_already_registered",
+        "duplicate model rejection reason")
+    expectEqual(registry:getCount(), 1,
+        "duplicate model does not change registry count")
+
+    registered, reason = registry:register({
         id = "house-missing-model", ownerUserId = 202,
     })
     expectEqual(registered, false, "record without a model is rejected")

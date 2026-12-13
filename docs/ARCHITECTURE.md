@@ -171,3 +171,8 @@ Antes de incorporar ou adaptar código do projeto Gearsystem upstream, revisar e
 
 
 A validação de `HouseRegistry.ownerUserId` limita identificadores a inteiros positivos exatamente representáveis (`1..9007199254740991`). Isso evita aceitar números inteiros fora do intervalo seguro da representação numérica do Luau, que poderiam colidir por arredondamento ou não identificar o mesmo jogador de forma confiável.
+
+
+## Unicidade de modelos no HouseRegistry
+
+Cada referência física de modelo pode pertencer a no máximo um registro do HouseRegistry. IDs distintos apontando para a mesma Instance/tabela são rejeitados com "house_model_already_registered", evitando que uma mesma casa física seja resolvida como duas casas lógicas com proprietários ou sessões diferentes. A validação é feita no registro server-side antes da mutação do mapa.

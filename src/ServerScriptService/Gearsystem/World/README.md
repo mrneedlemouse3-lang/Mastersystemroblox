@@ -55,3 +55,8 @@ HouseRegistry mantém registros de casas vivos em memória. O bootstrap confiáv
 
 
 A validação de `ownerUserId` aceita apenas inteiros positivos finitos dentro do intervalo seguro de inteiros do Luau (`1` a `9007199254740991`). Valores fracionários, não finitos, não positivos ou acima desse limite são rejeitados antes de alterar o registro.
+
+
+### Unicidade da referência do modelo
+
+Um mesmo objeto de modelo não pode aparecer em dois registros, mesmo quando os IDs são diferentes. register retorna false, "house_model_already_registered" nesse caso. Isso mantém a relação entre casa física, autorização de proprietário e sessão sem aliases ambíguos. A verificação ocorre antes de inserir o registro e não altera a contagem em caso de rejeição.

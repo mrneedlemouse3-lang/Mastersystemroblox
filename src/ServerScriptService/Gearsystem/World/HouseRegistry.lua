@@ -41,6 +41,13 @@ function HouseRegistry:register(record)
     if self.records[houseId] ~= nil then
         return false, "house_already_registered"
     end
+    -- A physical model represents exactly one house. Prevent aliases that
+    -- could otherwise resolve to different owners/sessions for the same model.
+    for _, existingRecord in pairs(self.records) do
+        if existingRecord.model == record.model then
+            return false, "house_model_already_registered"
+        end
+    end
     self.records[houseId] = record
     self.count = self.count + 1
     return true
