@@ -60,3 +60,8 @@ A validação de `ownerUserId` aceita apenas inteiros positivos finitos dentro d
 ### Unicidade da referência do modelo
 
 Um mesmo objeto de modelo não pode aparecer em dois registros, mesmo quando os IDs são diferentes. register retorna false, "house_model_already_registered" nesse caso. Isso mantém a relação entre casa física, autorização de proprietário e sessão sem aliases ambíguos. A verificação ocorre antes de inserir o registro e não altera a contagem em caso de rejeição.
+
+
+### Consulta por referência física
+
+`HouseRegistry:resolveByModel(model)` retorna o registro associado à referência única de modelo, ou `nil, reason` para referência inválida/não registrada. A consulta não descobre nem valida hierarquias do Workspace; ela apenas resolve referências que o bootstrap confiável já registrou. Após `unregister`, a referência deixa de ser resolvida. O chamador continua responsável por observar a destruição/remoção do modelo e executar a limpeza com `expectedRecord`.

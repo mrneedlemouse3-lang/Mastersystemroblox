@@ -80,6 +80,20 @@ function HouseRegistry:resolve(houseId)
     return record
 end
 
+-- Resolve a live record by its unique physical model reference. This is useful
+-- to validate server-side discovery callbacks without trusting client IDs.
+function HouseRegistry:resolveByModel(model)
+    if not validModelReference(model) then
+        return nil, "invalid_house_model"
+    end
+    for _, record in pairs(self.records) do
+        if record.model == model then
+            return record
+        end
+    end
+    return nil, "house_not_registered"
+end
+
 function HouseRegistry:isOwner(houseId, userId)
     local record = self.records[houseId]
     return record ~= nil and validUserId(userId)

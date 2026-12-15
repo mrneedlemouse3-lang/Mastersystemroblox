@@ -21,6 +21,8 @@ local function run()
     expectEqual(registry:getCount(), 1, "registry count increments")
     expectEqual(registry:resolve("house-alpha"), record,
         "resolve returns the exact registered record")
+    expectEqual(registry:resolveByModel(model), record,
+        "model lookup returns the exact registered record")
     expectEqual(registry:isOwner("house-alpha", 101), true,
         "registered owner is recognized")
     expectEqual(registry:isOwner("house-alpha", 202), false,
@@ -58,6 +60,14 @@ local function run()
         expectEqual(registry:getCount(), 1,
             "invalid model does not change registry count")
     end
+    local invalidLookup, invalidLookupReason = registry:resolveByModel("Workspace.House")
+    expectEqual(invalidLookup, nil, "primitive model lookup is rejected")
+    expectEqual(invalidLookupReason, "invalid_house_model",
+        "invalid model lookup reason")
+    local missingLookup, missingLookupReason = registry:resolveByModel({})
+    expectEqual(missingLookup, nil, "unknown model is not resolved")
+    expectEqual(missingLookupReason, "house_not_registered",
+        "unknown model lookup reason")
 
     local invalidUserIds = {
         0,
@@ -103,6 +113,10 @@ local function run()
     local resolved, resolveReason = registry:resolve("house-alpha")
     expectEqual(resolved, nil, "unregistered house is no longer resolvable")
     expectEqual(resolveReason, "house_not_registered", "missing record reason")
+    local removedModel, removedModelReason = registry:resolveByModel(model)
+    expectEqual(removedModel, nil, "unregistered model is no longer resolvable")
+    expectEqual(removedModelReason, "house_not_registered",
+        "unregistered model lookup reason")
 
     return true
 end
