@@ -3,25 +3,22 @@
 -- the server bootstrap registers records after validating its own house model.
 local HouseRegistry = {}
 HouseRegistry.__index = HouseRegistry
-
 local MAX_SAFE_INTEGER = 9007199254740991
 
 local function validHouseId(value)
     return type(value) == "string" and string.match(value, "%S") ~= nil
 end
-
 local function validUserId(value)
     return type(value) == "number" and value % 1 == 0
         and value >= 1 and value <= MAX_SAFE_INTEGER
 end
-
 local function validModelReference(value)
     local valueType = type(value)
     return valueType == "table" or valueType == "userdata"
 end
 
 function HouseRegistry.new()
-    return setmetatable({ records = {}, count = 0 }, HouseRegistry)
+    return setmetatable({ records = {}, recordsByModel = {}, count = 0 }, HouseRegistry)
 end
 
 function HouseRegistry:register(record)
@@ -41,14 +38,11 @@ function HouseRegistry:register(record)
     if self.records[houseId] ~= nil then
         return false, "house_already_registered"
     end
-    -- A physical model represents exactly one house. Prevent aliases that
-    -- could otherwise resolve to different owners/sessions for the same model.
-    for _, existingRecord in pairs(self.records) do
-        if existingRecord.model == record.model then
-            return false, "house_model_already_registered"
-        end
+    if self.recordsByModel[record.model] ~= nil then
+        return false, "house_model_already_registered"
     end
     self.records[houseId] = record
+    self.recordsByModel[record.model] = record
     self.count = self.count + 1
     return true
 end
@@ -65,6 +59,9 @@ function HouseRegistry:unregister(houseId, expectedRecord)
         return false, "house_record_mismatch"
     end
     self.records[houseId] = nil
+    if self.recordsByModel[record.model] == record then
+        self.recordsByModel[record.model] = nil
+    end
     self.count = self.count - 1
     return true, record
 end
@@ -80,18 +77,16 @@ function HouseRegistry:resolve(houseId)
     return record
 end
 
--- Resolve a live record by its unique physical model reference. This is useful
--- to validate server-side discovery callbacks without trusting client IDs.
+-- Resolve through the reverse index maintained by register/unregister.
 function HouseRegistry:resolveByModel(model)
     if not validModelReference(model) then
         return nil, "invalid_house_model"
     end
-    for _, record in pairs(self.records) do
-        if record.model == model then
-            return record
-        end
+    local record = self.recordsByModel[model]
+    if record == nil then
+        return nil, "house_not_registered"
     end
-    return nil, "house_not_registered"
+    return record
 end
 
 function HouseRegistry:isOwner(houseId, userId)
@@ -99,9 +94,7 @@ function HouseRegistry:isOwner(houseId, userId)
     return record ~= nil and validUserId(userId)
         and record.ownerUserId == userId
 end
-
 function HouseRegistry:getCount()
     return self.count
 end
-
 return HouseRegistry

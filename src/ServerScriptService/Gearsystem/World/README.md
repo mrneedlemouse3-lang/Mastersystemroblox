@@ -65,3 +65,7 @@ Um mesmo objeto de modelo não pode aparecer em dois registros, mesmo quando os 
 ### Consulta por referência física
 
 `HouseRegistry:resolveByModel(model)` retorna o registro associado à referência única de modelo, ou `nil, reason` para referência inválida/não registrada. A consulta não descobre nem valida hierarquias do Workspace; ela apenas resolve referências que o bootstrap confiável já registrou. Após `unregister`, a referência deixa de ser resolvida. O chamador continua responsável por observar a destruição/remoção do modelo e executar a limpeza com `expectedRecord`.
+
+### Índice reverso por modelo
+
+O registry mantém também um índice `model -> record`, atualizado na mesma operação de registro/remoção que o índice por ID. `resolveByModel(model)` usa esse índice para consulta em tempo esperado constante, sem percorrer todos os registros. Uma remoção só apaga a entrada reversa quando ela ainda aponta para o mesmo registro, preservando a proteção de identidade contra limpeza atrasada. O índice não observa destruição de Instances: o bootstrap continua responsável por chamar `unregister`.
