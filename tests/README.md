@@ -65,3 +65,7 @@ O renderizador VDP produz fundo e sprites Mode 4 no modelo lógico de 192 linhas
 ## Verificação automatizada
 
 O workflow .github/workflows/luau-syntax.yml compila todos os arquivos Luau do projeto com luau-compile 0.749 e executa as 24 suítes com o interpretador Luau da mesma release, usando o harness descrito acima. Isso é um teste funcional do código determinístico do Core e dos adaptadores no runtime Luau, mas não é um teste de integração da Engine Roblox: apresentação, serviços, rede, EditableImage e áudio real ainda precisam de validação no Roblox Studio.
+
+### HouseDiscoveryTests.lua
+
+Verifica a descoberta de modelos marcados em um container simulado, registro inicial e por ChildAdded, remoção por ChildRemoved, rejeição/report de metadados inválidos, idempotência de start e cleanup/desconexão em stop. O teste usa doubles de sinais e modelos; não substitui validação de Instance/eventos no Roblox Studio.

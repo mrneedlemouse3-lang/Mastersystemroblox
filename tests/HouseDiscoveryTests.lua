@@ -1,0 +1,108 @@
+-- Deterministic tests for server-side house model discovery.
+local HouseRegistry = require(game:GetService("ServerScriptService")
+    :WaitForChild("Gearsystem"):WaitForChild("World"):WaitForChild("HouseRegistry"))
+local HouseDiscovery = require(game:GetService("ServerScriptService")
+    :WaitForChild("Gearsystem"):WaitForChild("World"):WaitForChild("HouseDiscovery"))
+
+local function expectEqual(actual, expected, label)
+    assert(actual == expected, string.format("%s: expected %s, got %s",
+        label, tostring(expected), tostring(actual)))
+end
+
+local function newSignal()
+    local signal = { listeners = {} }
+    function signal:Connect(callback)
+        local connection = { Connected = true }
+        function connection:Disconnect()
+            self.Connected = false
+        end
+        table.insert(signal.listeners, { callback = callback, connection = connection })
+        return connection
+    end
+    function signal:Fire(value)
+        for _, item in ipairs(signal.listeners) do
+            if item.connection.Connected then
+                item.callback(value)
+            end
+        end
+    end
+    return signal
+end
+
+local function newModel(id, ownerUserId)
+    local attributes = { GearsystemHouseId = id, OwnerUserId = ownerUserId }
+    local model = {}
+    function model:IsA(className)
+        return className == "Model"
+    end
+    function model:GetAttribute(name)
+        return attributes[name]
+    end
+    return model
+end
+
+local function newContainer(children)
+    local container = {
+        children = children or {},
+        ChildAdded = newSignal(),
+        ChildRemoved = newSignal(),
+    }
+    function container:GetChildren()
+        local result = {}
+        for index, child in ipairs(self.children) do
+            result[index] = child
+        end
+        return result
+    end
+    return container
+end
+
+local function run()
+    local registry = HouseRegistry.new()
+    local alpha = newModel("house-alpha", 101)
+    local decoration = { IsA = function() return false end }
+    local container = newContainer({ alpha, decoration })
+    local errors = {}
+    local discovery = HouseDiscovery.new(registry, container, function(reason, model)
+        table.insert(errors, { reason = reason, model = model })
+    end)
+
+    local started, reason = discovery:start()
+    expectEqual(started, true, "discovery starts")
+    expectEqual(reason, nil, "successful start has no reason")
+    expectEqual(registry:getCount(), 1, "initial marked model is registered")
+    expectEqual(registry:resolve("house-alpha").model, alpha, "record retains model identity")
+    expectEqual(discovery:getTrackedCount(), 1, "only house models are tracked")
+    started = discovery:start()
+    expectEqual(started, true, "start is idempotent")
+    expectEqual(registry:getCount(), 1, "idempotent start does not duplicate records")
+
+    local beta = newModel("house-beta", 202)
+    table.insert(container.children, beta)
+    container.ChildAdded:Fire(beta)
+    expectEqual(registry:getCount(), 2, "added marked model is registered")
+    expectEqual(registry:resolveByModel(beta).ownerUserId, 202, "added model resolves to owner")
+
+    table.remove(container.children, 1)
+    container.ChildRemoved:Fire(alpha)
+    expectEqual(registry:getCount(), 1, "removed model is unregistered")
+    expectEqual(registry:resolve("house-alpha"), nil, "removed house is no longer resolvable")
+
+    local malformed = newModel("house-malformed", nil)
+    table.insert(container.children, malformed)
+    container.ChildAdded:Fire(malformed)
+    expectEqual(registry:getCount(), 1, "invalid marked model is not registered")
+    expectEqual(discovery:getLastError(), "missing_house_owner", "invalid addition is reported")
+    expectEqual(#errors, 1, "error callback receives invalid addition")
+
+    local stopped, stopReason = discovery:stop()
+    expectEqual(stopped, true, "stop cleans up successfully")
+    expectEqual(stopReason, nil, "successful stop has no reason")
+    expectEqual(registry:getCount(), 0, "stop unregisters discovery-owned records")
+    expectEqual(discovery:getTrackedCount(), 0, "stop clears tracked models")
+    container.ChildAdded:Fire(newModel("house-after-stop", 303))
+    expectEqual(registry:getCount(), 0, "stopped discovery ignores later additions")
+    return true
+end
+
+return { run = run }

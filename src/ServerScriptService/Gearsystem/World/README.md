@@ -69,3 +69,11 @@ Um mesmo objeto de modelo não pode aparecer em dois registros, mesmo quando os 
 ### Índice reverso por modelo
 
 O registry mantém também um índice `model -> record`, atualizado na mesma operação de registro/remoção que o índice por ID. `resolveByModel(model)` usa esse índice para consulta em tempo esperado constante, sem percorrer todos os registros. Uma remoção só apaga a entrada reversa quando ela ainda aponta para o mesmo registro, preservando a proteção de identidade contra limpeza atrasada. O índice não observa destruição de Instances: o bootstrap continua responsável por chamar `unregister`.
+
+### Descoberta server-side de casas
+
+`HouseDiscovery.lua` observa os filhos diretos de um container fornecido pelo bootstrap confiável do servidor. Um candidato precisa ser um `Model` e declarar os atributos `GearsystemHouseId` (string não vazia) e `OwnerUserId` (inteiro positivo seguro). Modelos sem o atributo de ID são ignorados; candidatos marcados com proprietário ausente ou identidade inválida são rejeitados e reportados por `onError(reason, model)`.
+
+O adapter conecta `ChildAdded` e `ChildRemoved` antes da enumeração inicial para reduzir a janela de corrida. `start()` é idempotente e transacional: falha ao conectar/enumerar ou ao registrar um candidato limpa listeners e somente os registros que esta instância conseguiu criar. Inclusões inválidas após a inicialização são reportadas em `getLastError()`/callback sem interromper o listener. `stop()` desconecta e remove os registros rastreados com a identidade esperada.
+
+O módulo não cria o container, não atribui atributos, não instancia RemoteEvents, não valida proximidade e não inicia sessões. O bootstrap ainda deve escolher um container confiável, garantir que atributos e modelos sejam configurados pelo servidor e conectar o registry ao SessionService. A descoberta observa somente filhos diretos; modelos aninhados precisam ser colocados diretamente no container dedicado ou tratados por um adapter futuro.

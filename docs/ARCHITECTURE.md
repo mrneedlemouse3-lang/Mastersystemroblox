@@ -176,3 +176,7 @@ A validação de `HouseRegistry.ownerUserId` limita identificadores a inteiros p
 ## Unicidade de modelos no HouseRegistry
 
 Cada referência física de modelo pode pertencer a no máximo um registro do HouseRegistry. IDs distintos apontando para a mesma Instance/tabela são rejeitados com "house_model_already_registered", evitando que uma mesma casa física seja resolvida como duas casas lógicas com proprietários ou sessões diferentes. A validação é feita no registro server-side antes da mutação do mapa.
+
+## Descoberta de casas no servidor
+
+`HouseDiscovery.lua` é um adapter de ciclo de vida, não um bootstrap de jogo. O servidor fornece um container confiável; filhos diretos que sejam `Model` e tenham os atributos `GearsystemHouseId` e `OwnerUserId` são candidatos ao `HouseRegistry`. Os sinais ChildAdded/ChildRemoved são conectados antes da enumeração inicial. A inicialização é transacional e a limpeza usa a identidade do registro para não remover substitutos. Atributos configurados por clientes não são uma fonte de autoridade: o bootstrap deve controlar a criação/configuração dos modelos e proteger o container. O adapter não cria remotes, não valida proximidade, não escolhe jogos e não instancia máquinas.
