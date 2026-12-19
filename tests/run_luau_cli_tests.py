@@ -33,6 +33,8 @@ TEST_MODULES = (
     "Z80ALUTests",
     "Z80RegistersTests",
     "WorldSessionTests",
+    "HouseRegistryTests",
+    "HouseDiscoveryTests",
     "WorldSessionServiceTests",
     "FrameSurfaceTests",
     "EmulationRunnerTests",

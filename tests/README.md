@@ -27,7 +27,7 @@ Com o interpretador Luau construído a partir da mesma release fixada pela CI:
 
     python3 tests/run_luau_cli_tests.py .tools/luau-build/luau
 
-O script copia src/ e tests/ para uma pasta temporária, traduz somente as expressões de importação de ModuleScripts Roblox para caminhos relativos aceitos pelo Luau CLI e executa as mesmas funções run() das 24 suítes determinísticas. A árvore original do projeto não é modificada. O harness não simula serviços ou APIs da Engine Roblox; ele valida a lógica determinística do Core fora do Studio.
+O script copia src/ e tests/ para uma pasta temporária, traduz somente as expressões de importação de ModuleScripts Roblox para caminhos relativos aceitos pelo Luau CLI e executa as mesmas funções run() das 26 suítes determinísticas. A árvore original do projeto não é modificada. O harness não simula serviços ou APIs da Engine Roblox; ele valida a lógica determinística do Core fora do Studio.
 
 ## Cobertura atual
 
