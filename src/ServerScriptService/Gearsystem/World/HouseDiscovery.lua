@@ -5,6 +5,16 @@ HouseDiscovery.__index = HouseDiscovery
 
 local HOUSE_ID_ATTRIBUTE = "GearsystemHouseId"
 local OWNER_USER_ID_ATTRIBUTE = "OwnerUserId"
+local MAX_SAFE_INTEGER = 9007199254740991
+
+local function validHouseId(value)
+    return type(value) == "string" and string.match(value, "%S") ~= nil
+end
+
+local function validUserId(value)
+    return type(value) == "number" and value % 1 == 0
+        and value >= 1 and value <= MAX_SAFE_INTEGER
+end
 
 local function disconnect(connection)
     if connection == nil then
@@ -74,8 +84,14 @@ function HouseDiscovery:_registerModel(model)
     if not isCandidate then
         return true
     end
+    if not validHouseId(houseId) then
+        return false, "invalid_house_id"
+    end
     if ownerUserId == nil then
         return false, "missing_house_owner"
+    end
+    if not validUserId(ownerUserId) then
+        return false, "invalid_house_owner"
     end
     local record = { id = houseId, ownerUserId = ownerUserId, model = model }
     local registered, reason = self.registry:register(record)
