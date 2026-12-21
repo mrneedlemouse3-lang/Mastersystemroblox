@@ -105,7 +105,20 @@ local function run()
     container.ChildAdded:Fire(invalidId)
     expectEqual(registry:getCount(), 1, "blank house id is not registered")
     expectEqual(discovery:getLastError(), "invalid_house_id", "invalid id is reported")
-    expectEqual(#errors, 3, "error callback receives each invalid addition")
+
+    local unreadable = newModel("house-unreadable", 505)
+    function unreadable:GetAttribute(name)
+        if name == "OwnerUserId" then
+            error("simulated attribute access failure")
+        end
+        return "house-unreadable"
+    end
+    table.insert(container.children, unreadable)
+    container.ChildAdded:Fire(unreadable)
+    expectEqual(registry:getCount(), 1, "unreadable metadata is not registered")
+    expectEqual(discovery:getLastError(), "house_attribute_read_failed",
+        "attribute access failure is reported distinctly")
+    expectEqual(#errors, 4, "error callback receives each invalid addition")
 
     local stopped, stopReason = discovery:stop()
     expectEqual(stopped, true, "stop cleans up successfully")

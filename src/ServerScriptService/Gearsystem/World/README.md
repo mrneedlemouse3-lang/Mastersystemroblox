@@ -18,7 +18,7 @@ HouseRegistry mantém registros vivos em memória e índices por ID e referênci
 
 ## HouseDiscovery.lua
 
-HouseDiscovery observa os filhos diretos de um container fornecido pelo bootstrap confiável do servidor. Um candidato precisa ser um `Model` e declarar `GearsystemHouseId` (string não vazia) e `OwnerUserId` (inteiro positivo seguro, até 9007199254740991). Modelos sem o atributo de ID são ignorados; candidatos com ID em branco, proprietário ausente ou proprietário inválido são rejeitados e reportados por `onError(reason, model)` com `invalid_house_id`, `missing_house_owner` ou `invalid_house_owner`.
+HouseDiscovery observa os filhos diretos de um container fornecido pelo bootstrap confiável do servidor. Um candidato precisa ser um `Model` e declarar `GearsystemHouseId` (string não vazia) e `OwnerUserId` (inteiro positivo seguro, até 9007199254740991). Modelos sem o atributo de ID são ignorados; candidatos com ID em branco, proprietário ausente ou proprietário inválido são rejeitados e reportados por `onError(reason, model)` com `invalid_house_id`, `missing_house_owner` ou `invalid_house_owner`. Se a leitura de qualquer atributo falhar, o candidato é rejeitado com `house_attribute_read_failed`, em vez de ser silenciosamente ignorado ou classificado como metadado ausente.
 
 O adapter conecta `ChildAdded` e `ChildRemoved` antes da enumeração inicial. `start()` é idempotente e transacional: falha de conexão, enumeração ou registro limpa listeners e somente os registros que esta instância criou. Inclusões inválidas após a inicialização são reportadas sem interromper o listener. `stop()` desconecta e remove os registros rastreados com identidade esperada.
 

@@ -66,12 +66,15 @@ function HouseDiscovery:_describe(model)
         return nil, nil, false
     end
     local idOk, houseId = pcall(model.GetAttribute, model, HOUSE_ID_ATTRIBUTE)
-    if not idOk or houseId == nil then
+    if not idOk then
+        return nil, nil, true, "house_attribute_read_failed"
+    end
+    if houseId == nil then
         return nil, nil, false
     end
     local ownerOk, ownerUserId = pcall(model.GetAttribute, model, OWNER_USER_ID_ATTRIBUTE)
     if not ownerOk then
-        return nil, nil, true
+        return nil, nil, true, "house_attribute_read_failed"
     end
     return houseId, ownerUserId, true
 end
@@ -80,9 +83,12 @@ function HouseDiscovery:_registerModel(model)
     if self.tracked[model] ~= nil then
         return true
     end
-    local houseId, ownerUserId, isCandidate = self:_describe(model)
+    local houseId, ownerUserId, isCandidate, describeReason = self:_describe(model)
     if not isCandidate then
         return true
+    end
+    if describeReason ~= nil then
+        return false, describeReason
     end
     if not validHouseId(houseId) then
         return false, "invalid_house_id"
