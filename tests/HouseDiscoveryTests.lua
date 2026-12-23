@@ -127,6 +127,47 @@ local function run()
     expectEqual(discovery:getTrackedCount(), 0, "stop clears tracked models")
     container.ChildAdded:Fire(newModel("house-after-stop", 303))
     expectEqual(registry:getCount(), 0, "stopped discovery ignores later additions")
+    -- A failed initial scan must roll back only records created by this instance.
+    local isolatedRegistry = HouseRegistry.new()
+    local externallyOwned = newModel("house-existing", 606)
+    local externalRecord = {
+        id = "house-existing",
+        ownerUserId = 606,
+        model = externallyOwned,
+    }
+    expectEqual(isolatedRegistry:register(externalRecord), true,
+        "pre-existing registry record is installed")
+
+    local firstCandidate = newModel("house-first", 707)
+    local duplicateCandidate = newModel("house-existing", 808)
+    local retryContainer = newContainer({ firstCandidate, duplicateCandidate })
+    local retryDiscovery = HouseDiscovery.new(isolatedRegistry, retryContainer)
+    local retryStarted, retryReason = retryDiscovery:start()
+    expectEqual(retryStarted, false, "duplicate initial identity aborts discovery")
+    expectEqual(retryReason, "house_already_registered",
+        "initial registration failure is returned")
+    expectEqual(isolatedRegistry:getCount(), 1,
+        "failed start rolls back its partial registrations")
+    expectEqual(isolatedRegistry:resolve("house-existing"), externalRecord,
+        "failed start preserves records owned by another component")
+    expectEqual(retryDiscovery:getTrackedCount(), 0,
+        "failed start clears its tracked records")
+    expectEqual(retryContainer.ChildAdded.listeners[1].connection.Connected, false,
+        "failed start disconnects the added listener")
+    expectEqual(retryContainer.ChildRemoved.listeners[1].connection.Connected, false,
+        "failed start disconnects the removed listener")
+
+    table.remove(retryContainer.children, 2)
+    local retried, retryAgainReason = retryDiscovery:start()
+    expectEqual(retried, true, "discovery can retry after failed initialization")
+    expectEqual(retryAgainReason, nil, "successful retry has no reason")
+    expectEqual(isolatedRegistry:getCount(), 2,
+        "successful retry registers its own candidate")
+    expectEqual(retryDiscovery:stop(), true, "retried discovery stops cleanly")
+    expectEqual(isolatedRegistry:getCount(), 1,
+        "stop preserves the external record")
+    expectEqual(isolatedRegistry:resolve("house-existing"), externalRecord,
+        "external record remains resolvable after stop")
     return true
 end
 
