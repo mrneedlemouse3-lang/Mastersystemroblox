@@ -4,7 +4,7 @@ Responsável pela propriedade das casas, sessões independentes e papéis multip
 
 ## SessionManager.lua
 
-SessionManager é um coordenador puro de domínio mantido no ServerScriptService. SessionService.lua liga os RemoteEvents do servidor ao gerenciador e deve ser iniciado pelo bootstrap de servidor do jogo. Um usuário pode ocupar apenas uma vaga ativa P1/P2 por vez entre todas as casas; ele pode continuar como espectador em várias sessões. Recebe callbacks confiáveis do servidor:
+SessionManager é um coordenador puro de domínio mantido no ServerScriptService. SessionService.lua liga os RemoteEvents do servidor ao gerenciador e deve ser iniciado pelo bootstrap de servidor do jogo. A leitura de replay valida o UserId como inteiro positivo seguro (até 9007199254740991) antes de consultar casa, sessão ou histórico. Um usuário pode ocupar apenas uma vaga ativa P1/P2 por vez entre todas as casas; ele pode continuar como espectador em várias sessões. Recebe callbacks confiáveis do servidor:
 - isHouseOwner(houseId, userId) autoriza quem pode iniciar um jogo naquela casa.
 - resolveGame(gameId) resolve o identificador em um registro de jogo controlado pelo servidor e retorna {gameId, title, playerCount}; playerCount deve ser 1 ou 2.
 - canJoinPlayer2(houseId, userId) valida quem pode ocupar P2.

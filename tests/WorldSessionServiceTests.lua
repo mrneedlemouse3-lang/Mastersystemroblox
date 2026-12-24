@@ -191,6 +191,24 @@ local function run()
     expectEqual(started, true, "service starts")
     expectEqual(type(remotes.GetReplaySnapshot.OnServerInvoke), "function",
         "service installs the replay RemoteFunction callback")
+    local invalidUserIds = {
+        0,
+        -1,
+        1.5,
+        9007199254740992,
+        math.huge,
+        0 / 0,
+    }
+    for _, invalidUserId in ipairs(invalidUserIds) do
+        local replayResult, replayReason = service:getReplaySnapshot(
+            { UserId = invalidUserId }, "house-one"
+        )
+        expectEqual(replayResult, false,
+            "replay rejects invalid UserId " .. tostring(invalidUserId))
+        expectEqual(replayReason, "invalid_player",
+            "invalid UserId has a stable rejection reason")
+    end
+
     started, reason = service:start()
     expectEqual(started, false, "service start is idempotent")
     expectEqual(reason, "already_started", "second start rejection")

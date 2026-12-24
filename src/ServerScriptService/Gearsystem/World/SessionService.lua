@@ -9,6 +9,16 @@ local SessionManager = require(World:WaitForChild("SessionManager"))
 local SessionService = {}
 SessionService.__index = SessionService
 
+local MAX_SAFE_INTEGER = 9007199254740991
+
+local function validUserId(value)
+    return type(value) == "number"
+        and value == value
+        and value % 1 == 0
+        and value >= 1
+        and value <= MAX_SAFE_INTEGER
+end
+
 local REQUIRED_REMOTES = {
     "StartSession",
     "JoinPlayer2",
@@ -310,8 +320,7 @@ function SessionService:getReplaySnapshot(player, houseId)
     local playerOK, userId = pcall(function()
         return player.UserId
     end)
-    if not playerOK or type(userId) ~= "number"
-        or userId < 1 or userId % 1 ~= 0 then
+    if not playerOK or not validUserId(userId) then
         return false, "invalid_player"
     end
 
