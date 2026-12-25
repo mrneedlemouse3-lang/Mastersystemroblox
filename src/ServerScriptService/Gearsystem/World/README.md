@@ -18,8 +18,16 @@ HouseRegistry mantém registros vivos em memória e índices por ID e referênci
 
 ## HouseDiscovery.lua
 
-HouseDiscovery observa os filhos diretos de um container fornecido pelo bootstrap confiável do servidor. Um candidato precisa ser um `Model` e declarar `GearsystemHouseId` (string não vazia) e `OwnerUserId` (inteiro positivo seguro, até 9007199254740991). Modelos sem o atributo de ID são ignorados; candidatos com ID em branco, proprietário ausente ou proprietário inválido são rejeitados e reportados por `onError(reason, model)` com `invalid_house_id`, `missing_house_owner` ou `invalid_house_owner`. Se a leitura de qualquer atributo falhar, o candidato é rejeitado com `house_attribute_read_failed`, em vez de ser silenciosamente ignorado ou classificado como metadado ausente.
+HouseDiscovery observa os filhos diretos de um container fornecido pelo bootstrap confiável do servidor. Um candidato precisa ser um `Model` e declarar `GearsystemHouseId` (string não vazia) e `OwnerUserId` (inteiro positivo seguro, até 9007199254740991). Modelos sem o atributo de ID são ignorados; candidatos com ID em branco, proprietário ausente ou proprietário inválido são rejeitados e reportados por `onError(reason, model)` com `invalid_house_id`, `missing_house_owner` ou `invalid_house_owner`. Se a leitura de qualquer atributo falhar, o candidato é rejeitado com `house_attribute_read_failed`.
 
-O adapter conecta `ChildAdded` e `ChildRemoved` antes da enumeração inicial. `start()` é idempotente e transacional: falha de conexão, enumeração ou registro limpa listeners e somente os registros que esta instância criou. Inclusões inválidas após a inicialização são reportadas sem interromper o listener. `stop()` desconecta e remove os registros rastreados com identidade esperada. Os testes também verificam rollback de uma enumeração inicial parcialmente concluída, preservação de registros pertencentes a outros componentes e retry após corrigir a causa da falha.
+O adapter conecta `ChildAdded` e `ChildRemoved` antes da enumeração inicial. `start()` é idempotente e transacional: falha de conexão, enumeração ou registro limpa listeners e somente os registros que esta instância criou. Inclusões inválidas após a inicialização são reportadas sem interromper o listener. `stop()` desconecta e remove os registros rastreados com identidade esperada.
 
-O módulo não cria o container, não atribui atributos, não instancia RemoteEvents, não valida proximidade e não inicia sessões. O bootstrap ainda deve escolher um container confiável, garantir que atributos e modelos sejam configurados pelo servidor e conectar o registry ao SessionService. A descoberta observa somente filhos diretos.
+## WorldRuntime.lua
+
+WorldRuntime coordena somente o ciclo de vida de duas dependências já construídas pelo bootstrap confiável:
+- `discovery`: instância de HouseDiscovery.
+- `sessionService`: instância de SessionService, configurada com `resolveHouse` apontando para `registry:resolve(houseId)`.
+
+`start()` inicia a descoberta primeiro, garantindo que o registro inicial exista antes de aceitar operações de sessão. Se a descoberta falhar, o serviço não inicia. Se SessionService falhar ao iniciar, WorldRuntime chama `discovery:stop()` para desfazer os registros/listeners que a descoberta possui. `stop()` encerra primeiro SessionService e sempre tenta parar HouseDiscovery, mesmo se o primeiro encerramento falhar. As chamadas são protegidas por pcall, os motivos de falha são preservados e chamadas repetidas em estado estável são idempotentes.
+
+Este coordenador não cria o container, modelos, atributos, RemoteEvents, catálogo ou verificações de proximidade; também não constrói SessionService/HouseDiscovery. O bootstrap ainda precisa fornecer essas dependências, manter ownership dos Instances e conectar um catálogo licenciado. A integração ainda não constitui uma experiência multiplayer pronta.

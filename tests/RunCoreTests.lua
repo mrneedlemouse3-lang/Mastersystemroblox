@@ -18,6 +18,7 @@ local testModules = {
     "HouseRegistryTests",
     "HouseDiscoveryTests",
     "WorldSessionServiceTests",
+    "WorldRuntimeTests",
     "FrameSurfaceTests",
     "EmulationRunnerTests",
     "SessionInputRouterTests",
